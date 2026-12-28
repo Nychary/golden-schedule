@@ -79,6 +79,24 @@ describe('public schedule view', () => {
     expect(loadWeek).toHaveBeenLastCalledWith(token, currentWeekStart);
   });
 
+  it('never claims an empty week before that week is loaded', async () => {
+    const loadWeek = vi.fn()
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new PublicScheduleLoadError('Не удалось загрузить расписание'));
+
+    await act(async () => {
+      root.render(<PublicScheduleView token={token} now={fixedNow} loadWeek={loadWeek} />);
+    });
+    expect(container.textContent).toContain('На этой неделе занятий нет');
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[title="Следующая неделя"]')?.click();
+    });
+
+    expect(container.textContent).not.toContain('На этой неделе занятий нет');
+    expect(container.querySelector('.public-refresh-status')?.textContent).toBe('Не удалось загрузить расписание');
+  });
+
   it('renders unavailable immediately for a missing token without loading', async () => {
     const loadWeek = vi.fn();
 

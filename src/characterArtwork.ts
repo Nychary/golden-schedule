@@ -1,5 +1,5 @@
-import lightZhongli from './assets/ultimate.png';
-import darkZhongli from './assets/ultimate-dark.png';
+import lightZhongli from './assets/ultimate.webp';
+import darkZhongli from './assets/ultimate-dark.webp';
 import type { Theme } from './theme';
 import { CHARACTER_VISIBLE_LEFT_RATIO } from './workspaceScale';
 

@@ -217,7 +217,7 @@ describe('WorkspaceFrame', () => {
     const characterCanvasRule = styles.match(/\.workspace-character-canvas\s*\{([^}]*)\}/s)?.[1] ?? '';
 
     expect(styles).toMatch(
-      /\.workspace-size-reserver\s*\{[^}]*width:\s*var\(--workspace-viewport-width\)[^}]*overflow-x:\s*auto[^}]*margin:\s*0\s*;/s,
+      /\.workspace-size-reserver\s*\{[^}]*width:\s*var\(--workspace-viewport-width\)[^}]*overflow-x:\s*auto[^}]*overflow-y:\s*hidden[^}]*margin:\s*0\s*;/s,
     );
     expect(styles).toMatch(
       /\.workspace-scroll-content\s*\{[^}]*width:\s*var\(--workspace-scaled-width\)[^}]*min-height:\s*var\(--workspace-content-height\)[^}]*overflow-x:\s*clip/s,

@@ -1,15 +1,17 @@
-import type { LessonDurationMinutes, Subject } from './types';
 import { supabase } from './supabaseClient';
+import type { Lesson, Subject } from './types';
 
-export type PublicLesson = {
+const LOAD_ERROR = 'Не удалось загрузить расписание';
+
+/** What a visitor without an account may see: no prices, no notes, no lesson ids. */
+export type PublicLesson = Pick<Lesson, 'subject' | 'date' | 'time' | 'durationMinutes'> & {
   studentLabel: string;
-  subject: Subject;
-  date: string;
-  time: string;
-  durationMinutes: LessonDurationMinutes;
 };
 
+/** The link was revoked or never existed, so asking again is pointless. */
 export class PublicScheduleUnavailableError extends Error {}
+
+/** Any other failure; a later attempt may succeed. The message is safe to show. */
 export class PublicScheduleLoadError extends Error {}
 
 type PublicLessonRow = {
@@ -17,37 +19,41 @@ type PublicLessonRow = {
   subject: Subject;
   lesson_date: string;
   lesson_time: string;
-  duration_minutes: LessonDurationMinutes;
+  duration_minutes: Lesson['durationMinutes'];
+};
+
+type PublicWeekResponse = {
+  data: PublicLessonRow[] | null;
+  error: { message: string } | null;
 };
 
 export async function loadPublicScheduleWeek(token: string, weekStart: string): Promise<PublicLesson[]> {
   if (!supabase) {
-    throw new PublicScheduleLoadError('Не удалось загрузить расписание');
+    throw new PublicScheduleLoadError(LOAD_ERROR);
   }
 
-  let result;
+  let response: PublicWeekResponse;
   try {
-    result = await supabase.rpc('get_public_schedule_week', {
+    response = await supabase.rpc('get_public_schedule_week', {
       p_token: token,
       p_week_start: weekStart,
-    });
+    }) as PublicWeekResponse;
   } catch {
-    throw new PublicScheduleLoadError('Не удалось загрузить расписание');
+    throw new PublicScheduleLoadError(LOAD_ERROR);
   }
 
-  const { data, error } = result;
-
+  const { data, error } = response;
   if (error) {
-    if (String(error.message).includes('public_schedule_unavailable')) {
-      throw new PublicScheduleUnavailableError('Ссылка больше не действует');
-    }
-    throw new PublicScheduleLoadError('Не удалось загрузить расписание');
+    throw error.message.includes('public_schedule_unavailable')
+      ? new PublicScheduleUnavailableError('Ссылка больше не действует')
+      : new PublicScheduleLoadError(LOAD_ERROR);
   }
 
-  return ((data ?? []) as PublicLessonRow[]).map((row) => ({
+  return (data ?? []).map((row) => ({
     studentLabel: row.student_label,
     subject: row.subject,
     date: row.lesson_date,
+    // Postgres returns HH:MM:SS.
     time: row.lesson_time.slice(0, 5),
     durationMinutes: row.duration_minutes,
   }));

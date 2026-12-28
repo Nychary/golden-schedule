@@ -22,11 +22,11 @@ describe('access control', () => {
     expect(canEdit('readonly')).toBe(false);
   });
 
-  it('treats editor and unknown values as editable defaults', () => {
+  it('allows editing only to a confirmed editor', () => {
     expect(normalizeAccessLevel('editor')).toBe('editor');
-    expect(normalizeAccessLevel(null)).toBe('editor');
-    expect(normalizeAccessLevel('unexpected')).toBe('editor');
     expect(canEdit('editor')).toBe(true);
+    expect(normalizeAccessLevel(null)).toBe('readonly');
+    expect(normalizeAccessLevel('unexpected')).toBe('readonly');
   });
 
   it('loads the current access level from Supabase RPC', async () => {

@@ -81,4 +81,11 @@ describe('schedule share storage', () => {
       pathname: '/index.html',
     })).toBe(`https://schedule.example/#/schedule/${token}`);
   });
+
+  it('keeps a directory whose name merely ends with html', () => {
+    expect(buildPublicScheduleUrl(token, {
+      origin: 'https://schedule.example',
+      pathname: '/my-html/',
+    })).toBe(`https://schedule.example/my-html/#/schedule/${token}`);
+  });
 });

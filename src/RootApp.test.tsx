@@ -35,11 +35,12 @@ describe('root application boundary', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    window.location.hash = '';
   });
 
   it('mounts only the authenticated application for ordinary routes', async () => {
     await act(async () => {
-      root.render(<RootApp route={{ mode: 'authenticated' }} initialTheme="light" />);
+      root.render(<RootApp />);
     });
 
     expect(container.querySelector('[data-testid="authenticated-app"]')).not.toBeNull();
@@ -47,8 +48,9 @@ describe('root application boundary', () => {
   });
 
   it('mounts only the public application and passes its token', async () => {
+    window.location.hash = `#/schedule/${token}`;
     await act(async () => {
-      root.render(<RootApp route={{ mode: 'public', token }} initialTheme="light" />);
+      root.render(<RootApp />);
     });
 
     expect(container.querySelector('[data-testid="authenticated-app"]')).toBeNull();
@@ -56,9 +58,24 @@ describe('root application boundary', () => {
     expect(publicScheduleViewMock).toHaveBeenCalledWith({ token }, {});
   });
 
-  it('keeps malformed public links in the public application', async () => {
+  it('follows a public link opened in a tab that already runs the application', async () => {
     await act(async () => {
-      root.render(<RootApp route={{ mode: 'public', token: null }} initialTheme="light" />);
+      root.render(<RootApp />);
+    });
+
+    await act(async () => {
+      window.location.hash = `#/schedule/${token}`;
+      window.dispatchEvent(new Event('hashchange'));
+    });
+
+    expect(container.querySelector('[data-testid="authenticated-app"]')).toBeNull();
+    expect(container.querySelector('[data-testid="public-schedule"]')?.textContent).toBe(token);
+  });
+
+  it('keeps malformed public links in the public application', async () => {
+    window.location.hash = '#/schedule/damaged';
+    await act(async () => {
+      root.render(<RootApp />);
     });
 
     expect(container.querySelector('[data-testid="authenticated-app"]')).toBeNull();

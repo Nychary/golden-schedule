@@ -69,4 +69,11 @@ describe('theme stylesheet contract', () => {
     expect(styles).not.toMatch(/\.mora-(star|mark|cut|inner-ring)\s*\{/);
     expect(styles).not.toMatch(/\.mora-icon\s*\{[^}]*drop-shadow/s);
   });
+
+  it('draws the classroom behind the calendar once, so no seam shows', () => {
+    const [calendarBackground] = styles.match(/\.calendar::before\s*\{[^}]*\}/s) ?? [];
+
+    expect(calendarBackground?.match(/chibi-classroom/g)).toHaveLength(1);
+    expect(calendarBackground).toMatch(/chibi-classroom[^,]*left top \/ cover no-repeat/);
+  });
 });

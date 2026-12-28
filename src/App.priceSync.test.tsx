@@ -34,12 +34,16 @@ vi.mock('./supabaseClient', () => ({
   },
 }));
 
+vi.mock('./calendarDates', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./calendarDates')>()),
+  getTodayIso: () => '2026-08-11',
+}));
+
 vi.mock('./scheduleStorage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./scheduleStorage')>();
 
   return {
     ...actual,
-    getTodayIso: () => '2026-08-11',
     loadLessons: storageMocks.loadLessons,
     loadStudents: storageMocks.loadStudents,
     saveLessons: storageMocks.saveLessons,
@@ -727,6 +731,67 @@ describe('future lesson price synchronization', () => {
     ]);
   });
 
+  it('keeps the reason of a failed change when the refresh it has overtaken is repeated', async () => {
+    const refreshedLessons = deferred<Lesson[]>();
+    storageMocks.loadLessons
+      .mockResolvedValueOnce([lesson({})])
+      .mockImplementationOnce(() => refreshedLessons.promise)
+      .mockResolvedValue([lesson({})]);
+    storageMocks.loadStudents.mockResolvedValue([maryam]);
+    storageMocks.saveLessons.mockRejectedValue(new Error('offline'));
+
+    await renderApp();
+    await vi.waitFor(() => expect(container.querySelector('.lesson-card')).not.toBeNull());
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    await moveFirstLessonTo('15:00');
+    await act(async () => refreshedLessons.resolve([lesson({})]));
+
+    await vi.waitFor(() => expect(storageMocks.loadLessons).toHaveBeenCalledTimes(3));
+    expect(container.querySelector('.status-message')?.textContent).toContain('Не удалось перенести урок');
+  });
+
+  it('loads the students again when a saved lesson has overtaken their first load', async () => {
+    const firstStudents = deferred<Student[]>();
+    storageMocks.loadLessons
+      .mockResolvedValueOnce([lesson({})])
+      .mockResolvedValue([lesson({ time: '15:00' })]);
+    storageMocks.loadStudents
+      .mockImplementationOnce(() => firstStudents.promise)
+      .mockResolvedValue([maryam]);
+    storageMocks.saveLessons.mockImplementation(async (saved: Lesson[]) => saved);
+
+    await renderApp();
+    await vi.waitFor(() => expect(container.querySelector('.lesson-card')).not.toBeNull());
+    await moveFirstLessonTo('15:00');
+    await vi.waitFor(() => expect(storageMocks.loadLessons).toHaveBeenCalledTimes(2));
+    await act(async () => firstStudents.resolve([maryam]));
+
+    await act(async () => container.querySelector<HTMLButtonElement>('[title="Адепты"]')?.click());
+    await vi.waitFor(() => {
+      expect(document.body.querySelector('.student-lists')?.textContent).toContain('Maryam K.');
+    });
+  });
+
+  it('unlocks the calendar as soon as a lesson is saved, before the schedule is reloaded', async () => {
+    const savedLesson = deferred<Lesson[]>();
+    storageMocks.loadLessons
+      .mockResolvedValueOnce([lesson({ basePriceKopecks: 35_000 })])
+      .mockReturnValueOnce(new Promise(() => undefined));
+    storageMocks.loadStudents.mockResolvedValue([maryam]);
+    storageMocks.saveLessons.mockImplementationOnce(() => savedLesson.promise);
+
+    await renderApp();
+    await vi.waitFor(() => expect(container.querySelector('.lesson-card')).not.toBeNull());
+    await moveFirstLessonTo('15:00');
+    expect(findSlot('10:00').disabled).toBe(true);
+
+    await act(async () => savedLesson.resolve([]));
+
+    await vi.waitFor(() => expect(storageMocks.loadLessons).toHaveBeenCalledTimes(2));
+    expect(findSlot('10:00').disabled).toBe(false);
+    expect(container.querySelector('.lesson-card')?.textContent).toContain('15:00');
+  });
+
   it('waits for a user deletion before starting a later full refresh', async () => {
     const userDelete = deferred<void>();
     storageMocks.loadLessons
@@ -759,7 +824,9 @@ describe('future lesson price synchronization', () => {
     storageMocks.loadLessons
       .mockResolvedValueOnce([lesson({ id: 'stale', basePriceKopecks: 35_000 })])
       .mockImplementationOnce(() => olderFullLessons.promise)
-      .mockResolvedValueOnce([movedLesson]);
+      .mockResolvedValueOnce([movedLesson])
+      // The ignored refresh is repeated; its answer never comes, so it cannot hide a wrong lesson.
+      .mockReturnValueOnce(new Promise(() => undefined));
     storageMocks.loadStudents
       .mockResolvedValueOnce([maryam])
       .mockImplementationOnce(() => olderFullStudents.promise);
@@ -781,9 +848,8 @@ describe('future lesson price synchronization', () => {
       olderFullStudents.resolve([maryam]);
     });
 
-    await vi.waitFor(() => {
-      expect(container.querySelector('.lesson-card')?.textContent).toContain('15:00');
-    });
+    await vi.waitFor(() => expect(storageMocks.loadLessons).toHaveBeenCalledTimes(4));
+    expect(container.querySelector('.lesson-card')?.textContent).toContain('15:00');
   });
 
   it('does not restore stale session data or synchronize it after logout', async () => {

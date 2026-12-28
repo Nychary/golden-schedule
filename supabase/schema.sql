@@ -97,6 +97,10 @@ check (
   and (base_price_kopecks::bigint * duration_minutes::bigint) % 60::bigint = 0
 );
 
+-- The calendar, the public week and the check for overlapping lessons all look lessons up by date.
+create index if not exists lessons_date_time
+on public.lessons (lesson_date, lesson_time);
+
 create unique index if not exists students_subject_name_unique
 on public.students (subject, first_name, last_name);
 
@@ -122,6 +126,43 @@ where revoked_at is null;
 alter table public.schedule_shares enable row level security;
 revoke all on public.schedule_shares from anon, authenticated;
 
+-- An earlier version of this script decided the level of an account without a row in user_roles by
+-- itself, and it was usually 'editor'. Before the rule below replaces that one, the level every
+-- existing account has right now is written down. An account without an email cannot be recorded in
+-- user_roles and becomes read-only; no account gains rights.
+do $$
+declare
+  account record;
+begin
+  if to_regprocedure('public.current_user_access_level()') is null then
+    return;
+  end if;
+
+  for account in
+    select users.id, users.email
+    from auth.users as users
+    where users.email is not null
+      and not exists (select 1 from public.user_roles where user_id = users.id)
+  loop
+    -- The function reads the caller from these settings, so each account is asked about in turn.
+    perform set_config('request.jwt.claim.sub', account.id::text, true);
+    perform set_config(
+      'request.jwt.claims',
+      json_build_object('sub', account.id, 'email', account.email)::text,
+      true
+    );
+
+    insert into public.user_roles (user_id, email, access_level)
+    values (account.id, account.email, public.current_user_access_level())
+    on conflict do nothing;
+  end loop;
+
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform set_config('request.jwt.claims', '', true);
+end;
+$$;
+
+-- Editing has to be granted explicitly: an account without a row in user_roles may only look.
 create or replace function public.current_user_access_level()
 returns text
 language sql
@@ -134,15 +175,8 @@ as $$
       select user_roles.access_level
       from public.user_roles
       where user_roles.user_id = auth.uid()
-      limit 1
     ),
-    case
-      when lower(auth.jwt() ->> 'email') in (
-        'valiera.kuliesh.2001@yandex.ru',
-        'nata_williams@mail.ru'
-      ) then 'readonly'
-      else 'editor'
-    end
+    'readonly'
   );
 $$;
 
@@ -252,8 +286,11 @@ begin
 end;
 $$;
 
+-- Sample students for a new project. They are added only to an empty table, so running the script again
+-- does not bring back a deleted student while at least one other is left.
 insert into public.students (first_name, last_name, subject)
-values
+select first_name, last_name, subject
+from (values
   ('Ярослав', '', 'english'),
   ('Маша', '', 'english'),
   ('Даша', '', 'english'),
@@ -262,7 +299,8 @@ values
   ('Катя', '2', 'physics'),
   ('Миша', '', 'physics'),
   ('Соня', '', 'physics')
-on conflict (subject, first_name, last_name) do nothing;
+) as sample (first_name, last_name, subject)
+where not exists (select 1 from public.students);
 
 create or replace function public.set_updated_at()
 returns trigger
@@ -441,15 +479,3 @@ revoke execute on function public.get_public_schedule_week(uuid, date) from publ
 grant execute on function public.get_or_create_public_schedule_share() to authenticated;
 grant execute on function public.rotate_public_schedule_share() to authenticated;
 grant execute on function public.get_public_schedule_week(uuid, date) to anon, authenticated;
-
-insert into public.user_roles (user_id, email, access_level)
-select auth_users.id, auth_users.email, 'readonly'
-from auth.users as auth_users
-where lower(auth_users.email) in (
-  'valiera.kuliesh.2001@yandex.ru',
-  'nata_williams@mail.ru'
-)
-on conflict (user_id) do update
-set
-  email = excluded.email,
-  access_level = excluded.access_level;

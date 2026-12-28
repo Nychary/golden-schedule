@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('./supabaseClient', () => ({ supabase: null }));
 
-import { loadLessons, removeStudent, saveLesson, saveLessons } from './scheduleStorage';
+import { loadLessons, removeStudent, saveLessons } from './scheduleStorage';
+import type { Lesson } from './types';
 
 const LESSONS_KEY = 'tutor-scheduler-lessons-v1';
 const STUDENTS_KEY = 'tutor-scheduler-students-v1';
@@ -53,7 +54,7 @@ it('persists a legacy price snapshot before the matching student is removed', as
     expect.objectContaining({ id: 'legacy-lesson', basePriceKopecks: 32_500 }),
   ]);
 
-  const lessonWrites = localStorage.setItem.mock.calls.filter(([key]) => key === LESSONS_KEY);
+  const lessonWrites = vi.mocked(localStorage.setItem).mock.calls.filter(([key]) => key === LESSONS_KEY);
   expect(lessonWrites).toHaveLength(1);
   expect(JSON.parse(lessonWrites[0][1])).toEqual([
     expect.objectContaining({
@@ -66,7 +67,7 @@ it('persists a legacy price snapshot before the matching student is removed', as
 
 it('rejects when persisting a normalized legacy lesson fails', async () => {
   const writeError = new DOMException('Quota exceeded', 'QuotaExceededError');
-  localStorage.setItem.mockImplementation((key: string) => {
+  vi.mocked(localStorage.setItem).mockImplementation((key: string) => {
     if (key === LESSONS_KEY) {
       throw writeError;
     }
@@ -76,7 +77,7 @@ it('rejects when persisting a normalized legacy lesson fails', async () => {
 });
 
 it('keeps a zero fixed-price snapshot instead of replacing it with the current tariff', async () => {
-  localStorage.getItem.mockImplementation((key: string) => {
+  vi.mocked(localStorage.getItem).mockImplementation((key: string) => {
     if (key === LESSONS_KEY) {
       return JSON.stringify([{
         id: 'zero-price', student: 'Маша', subject: 'english', date: '2026-08-10', time: '15:30',
@@ -97,7 +98,7 @@ it('keeps a zero fixed-price snapshot instead of replacing it with the current t
 });
 
 it('keeps a different local lesson that shares the edited lesson slot', async () => {
-  localStorage.getItem.mockImplementation((key: string) => {
+  vi.mocked(localStorage.getItem).mockImplementation((key: string) => {
     if (key === LESSONS_KEY) {
       return JSON.stringify([
         { id: 'keep-me', student: 'Даша', subject: 'english', date: '2026-08-10', time: '15:30', durationMinutes: 60, basePriceKopecks: 10_000, note: '' },
@@ -106,12 +107,12 @@ it('keeps a different local lesson that shares the edited lesson slot', async ()
     return null;
   });
 
-  await saveLesson({
+  await saveLessons([{
     id: 'edited', student: 'Маша', subject: 'english', date: '2026-08-10', time: '15:30',
     durationMinutes: 60, basePriceKopecks: 32_500, note: '',
-  });
+  }]);
 
-  const persisted = JSON.parse(localStorage.setItem.mock.calls[0][1]);
+  const persisted = JSON.parse(vi.mocked(localStorage.setItem).mock.calls[0][1]);
   expect(persisted).toEqual(expect.arrayContaining([
     expect.objectContaining({ id: 'keep-me' }),
     expect.objectContaining({ id: 'edited' }),
@@ -119,10 +120,10 @@ it('keeps a different local lesson that shares the edited lesson slot', async ()
 });
 
 it('normalizes invalid runtime values before a single local save is returned and persisted', async () => {
-  const saved = await saveLesson({
+  const [saved] = await saveLessons([{
     id: 'invalid-local', student: 'Маша', subject: 'english', date: '2026-08-10', time: '15:30',
     durationMinutes: 45, basePriceKopecks: -10.5, note: '',
-  } as unknown as Parameters<typeof saveLesson>[0]);
+  } as unknown as Lesson]);
 
   expect(saved).toEqual(expect.objectContaining({ durationMinutes: 60, basePriceKopecks: 0 }));
   expect(JSON.parse(localStorage.getItem(LESSONS_KEY) ?? '[]')).toEqual(expect.arrayContaining([
@@ -134,7 +135,7 @@ it('fails closed instead of rounding a fractional price during a batch local sav
   const saved = await saveLessons([{
     id: 'invalid-local-batch', student: 'Маша', subject: 'english', date: '2026-08-10', time: '15:30',
     durationMinutes: 120, basePriceKopecks: 32_500.6, note: '',
-  } as unknown as Parameters<typeof saveLesson>[0]]);
+  } as unknown as Lesson]);
 
   expect(saved).toEqual([expect.objectContaining({ durationMinutes: 60, basePriceKopecks: 0 })]);
   expect(JSON.parse(localStorage.getItem(LESSONS_KEY) ?? '[]')).toEqual(expect.arrayContaining([
@@ -143,10 +144,10 @@ it('fails closed instead of rounding a fractional price during a batch local sav
 });
 
 it('converts an infinite runtime price to zero before a local save is returned and persisted', async () => {
-  const saved = await saveLesson({
+  const [saved] = await saveLessons([{
     id: 'infinite-local', student: 'Маша', subject: 'english', date: '2026-08-10', time: '15:30',
     durationMinutes: 60, basePriceKopecks: Infinity, note: '',
-  } as unknown as Parameters<typeof saveLesson>[0]);
+  } as unknown as Lesson]);
 
   expect(saved).toEqual(expect.objectContaining({ basePriceKopecks: 0 }));
   expect(JSON.parse(localStorage.getItem(LESSONS_KEY) ?? '[]')).toEqual(expect.arrayContaining([

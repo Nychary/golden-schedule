@@ -30,11 +30,15 @@ vi.mock('./supabaseClient', () => ({
   },
 }));
 
+vi.mock('./calendarDates', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./calendarDates')>()),
+  getTodayIso: () => '2026-08-10',
+}));
+
 vi.mock('./scheduleStorage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./scheduleStorage')>();
   return {
     ...actual,
-    getTodayIso: () => '2026-08-10',
     loadLessons: storageMocks.loadLessons,
     loadStudents: storageMocks.loadStudents,
   };
@@ -95,13 +99,14 @@ describe('application theme integration', () => {
   it('switches the login theme, artwork, accessible action, and saved preference', async () => {
     authMocks.getSession.mockResolvedValue({ data: { session: null } });
 
+    localStorage.setItem('golden-schedule-theme', 'dark');
     await act(async () => {
-      root.render(<App initialTheme="dark" />);
+      root.render(<App />);
     });
 
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(container.querySelector<HTMLImageElement>('.login-character img')?.src)
-      .toContain('ultimate-dark.png');
+      .toContain('ultimate-dark.webp');
 
     const toggle = container.querySelector<HTMLButtonElement>(
       '[aria-label="Включить светлую тему"]',
@@ -114,7 +119,7 @@ describe('application theme integration', () => {
     expect(localStorage.getItem('golden-schedule-theme')).toBe('light');
     expect(toggle?.getAttribute('aria-label')).toBe('Включить тёмную тему');
     expect(container.querySelector<HTMLImageElement>('.login-character img')?.src)
-      .toContain('ultimate.png');
+      .toContain('ultimate.webp');
   });
 
   it('switches authenticated presentation without reloading data or geometry', async () => {
@@ -125,8 +130,9 @@ describe('application theme integration', () => {
       data: { session: { user: { id: 'user-1' } } },
     });
 
+    localStorage.setItem('golden-schedule-theme', 'dark');
     await act(async () => {
-      root.render(<App initialTheme="dark" />);
+      root.render(<App />);
     });
 
     const workspace = container.querySelector<HTMLElement>('.workspace-viewport');
@@ -154,7 +160,7 @@ describe('application theme integration', () => {
       6,
     );
     expect(container.querySelector<HTMLImageElement>('.workspace-character img')?.src)
-      .toContain('ultimate-dark.png');
+      .toContain('ultimate-dark.webp');
     expect(toggle).not.toBeNull();
     expect(container.querySelector('.week-controls .theme-toggle')).not.toBeNull();
 
@@ -180,6 +186,6 @@ describe('application theme integration', () => {
     expect(storageMocks.loadLessons).toHaveBeenCalledTimes(1);
     expect(storageMocks.loadStudents).toHaveBeenCalledTimes(1);
     expect(container.querySelector<HTMLImageElement>('.workspace-character img')?.src)
-      .toContain('ultimate.png');
+      .toContain('ultimate.webp');
   });
 });

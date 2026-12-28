@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Student } from './types';
+import type { Lesson, Student } from './types';
 
 const supabaseMocks = vi.hoisted(() => ({
   from: vi.fn(),
@@ -11,7 +11,7 @@ vi.mock('./supabaseClient', () => ({
   },
 }));
 
-import { loadLessons, loadStudents, removeStudent, saveLesson, saveLessons, saveStudent } from './scheduleStorage';
+import { loadLessons, loadStudents, removeStudent, saveLessons, saveStudent } from './scheduleStorage';
 
 const student: Student = {
   id: 'student-1',
@@ -95,7 +95,9 @@ describe('scheduleStorage online lesson operations', () => {
         lesson_time: '15:30:00', duration_minutes: 90, base_price_kopecks: 32_500, note: '',
       }],
       error: null,
+      count: 1,
       order: vi.fn(() => query),
+      range: vi.fn(() => query),
       select: vi.fn(() => query),
     };
     supabaseMocks.from.mockReturnValue(query);
@@ -106,6 +108,33 @@ describe('scheduleStorage online lesson operations', () => {
     })]);
   });
 
+  it.each([1000, 400])('loads every lesson when the server returns at most %i rows per request', async (serverRowLimit) => {
+    const rows = Array.from({ length: 2300 }, (_, index) => ({
+      id: `lesson-${index}`, student: 'Маша', subject: 'english' as const, lesson_date: '2026-08-10',
+      lesson_time: '15:30:00', duration_minutes: 60, base_price_kopecks: 0, note: '',
+    }));
+    supabaseMocks.from.mockImplementation(() => {
+      let offset = 0;
+      const query = {
+        select: () => query,
+        order: () => query,
+        range: (from: number) => {
+          offset = from;
+          return query;
+        },
+        then: (resolve: (result: unknown) => void) => resolve({
+          data: rows.slice(offset, offset + serverRowLimit), error: null, count: rows.length,
+        }),
+      };
+      return query;
+    });
+
+    const lessons = await loadLessons();
+
+    expect(lessons).toHaveLength(rows.length);
+    expect(new Set(lessons.map((lesson) => lesson.id)).size).toBe(rows.length);
+  });
+
   it('fails closed when a 90 minute Supabase row has an odd-kopek price snapshot', async () => {
     const query = {
       data: [{
@@ -113,7 +142,9 @@ describe('scheduleStorage online lesson operations', () => {
         lesson_time: '15:30:00', duration_minutes: 90, base_price_kopecks: 1, note: '',
       }],
       error: null,
+      count: 1,
       order: vi.fn(() => query),
+      range: vi.fn(() => query),
       select: vi.fn(() => query),
     };
     supabaseMocks.from.mockReturnValue(query);
@@ -142,48 +173,46 @@ describe('scheduleStorage online lesson operations', () => {
   });
 
   it('saves one lesson without deleting another lesson in the same slot', async () => {
-    const single = vi.fn().mockResolvedValue({
-      data: {
+    const select = vi.fn().mockResolvedValue({
+      data: [{
         id: 'lesson-1', student: 'Маша', subject: 'english', lesson_date: '2026-08-10',
         lesson_time: '15:30', duration_minutes: 60, base_price_kopecks: 32_500, note: '',
-      },
+      }],
       error: null,
     });
-    const select = vi.fn(() => ({ single }));
     const upsert = vi.fn(() => ({ select }));
     const deleteFrom = vi.fn();
     supabaseMocks.from.mockReturnValue({ upsert, delete: deleteFrom });
 
-    await saveLesson({
+    await saveLessons([{
       id: 'lesson-1', student: 'Маша', subject: 'english', date: '2026-08-10', time: '15:30',
       durationMinutes: 60, basePriceKopecks: 32_500, note: '',
-    });
+    }]);
 
     expect(upsert).toHaveBeenCalledOnce();
     expect(deleteFrom).not.toHaveBeenCalled();
   });
 
   it('normalizes invalid runtime values in a single online save payload', async () => {
-    const single = vi.fn().mockResolvedValue({
-      data: {
+    const select = vi.fn().mockResolvedValue({
+      data: [{
         id: 'invalid', student: 'Маша', subject: 'english', lesson_date: '2026-08-10',
         lesson_time: '15:30', duration_minutes: 60, base_price_kopecks: 0, note: '',
-      },
+      }],
       error: null,
     });
-    const select = vi.fn(() => ({ single }));
     const upsert = vi.fn(() => ({ select }));
     supabaseMocks.from.mockReturnValue({ upsert });
 
-    await saveLesson({
+    await saveLessons([{
       id: 'invalid', student: 'Маша', subject: 'english', date: '2026-08-10', time: '15:30',
       durationMinutes: 45, basePriceKopecks: -10.5, note: '',
-    } as unknown as Parameters<typeof saveLesson>[0]);
+    } as unknown as Lesson]);
 
-    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
+    expect(upsert).toHaveBeenCalledWith([expect.objectContaining({
       duration_minutes: 60,
       base_price_kopecks: 0,
-    }), { onConflict: 'id' });
+    })], { onConflict: 'id' });
   });
 
   it('fails closed instead of rounding a fractional price in a batch online save payload', async () => {
@@ -194,7 +223,7 @@ describe('scheduleStorage online lesson operations', () => {
     await saveLessons([{
       id: 'invalid-batch', student: 'Маша', subject: 'english', date: '2026-08-10', time: '15:30',
       durationMinutes: 120, basePriceKopecks: 32_500.6, note: '',
-    } as unknown as Parameters<typeof saveLesson>[0]]);
+    } as unknown as Lesson]);
 
     expect(upsert).toHaveBeenCalledWith([expect.objectContaining({
       duration_minutes: 60,
@@ -210,7 +239,7 @@ describe('scheduleStorage online lesson operations', () => {
     await saveLessons([{
       id: 'infinite-online', student: 'Маша', subject: 'english', date: '2026-08-10', time: '15:30',
       durationMinutes: 60, basePriceKopecks: 'Infinity', note: '',
-    } as unknown as Parameters<typeof saveLesson>[0]]);
+    } as unknown as Lesson]);
 
     expect(upsert).toHaveBeenCalledWith([expect.objectContaining({
       base_price_kopecks: 0,

@@ -1,18 +1,19 @@
+import { toIsoDate } from './calendarDates';
+import { minutesToTime } from './clockTime';
+import { formatStudentName } from './students';
 import type { Lesson, Student, Subject } from './types';
 
-function padTimePart(value: number) {
-  return String(value).padStart(2, '0');
-}
+/**
+ * Every lesson stores its own price. Lessons that have not started yet follow the current price
+ * of their student; past lessons keep the price they were given.
+ */
 
+/** ISO strings of equal length sort chronologically, so they can be compared as text. */
 function getLocalMinuteKey(now: Date) {
-  return `${now.getFullYear()}-${padTimePart(now.getMonth() + 1)}-${padTimePart(now.getDate())}`
-    + `T${padTimePart(now.getHours())}:${padTimePart(now.getMinutes())}`;
+  return `${toIsoDate(now)}T${minutesToTime(now.getHours() * 60 + now.getMinutes())}`;
 }
 
-function formatStudentName(student: Student) {
-  return [student.firstName.trim(), student.lastName.trim()].filter(Boolean).join(' ');
-}
-
+/** A lesson that starts in the current minute has already begun. */
 export function isLessonUpcoming(
   lesson: Pick<Lesson, 'date' | 'time'>,
   now = new Date(),
@@ -20,6 +21,7 @@ export function isLessonUpcoming(
   return `${lesson.date}T${lesson.time}` > getLocalMinuteKey(now);
 }
 
+/** Returns `undefined` when the student is unknown or the stored price is not a whole non-negative number. */
 export function getStudentBasePriceKopecks(
   students: Student[],
   subject: Subject,
@@ -33,13 +35,14 @@ export function getStudentBasePriceKopecks(
   }
 
   const price = Number(student.pricePerLesson);
-  if (!Number.isFinite(price) || !Number.isInteger(price) || price < 0) {
+  if (!Number.isInteger(price) || price < 0) {
     return undefined;
   }
 
   return price * 100;
 }
 
+/** Returns the same object when nothing changes, which lets callers detect updates by reference. */
 export function synchronizeUpcomingLessonPrice(
   lesson: Lesson,
   students: Student[],
@@ -61,6 +64,7 @@ export function synchronizeUpcomingLessonPrice(
   return { ...lesson, basePriceKopecks: currentPrice };
 }
 
+/** Lists only the lessons whose stored price has to change. */
 export function collectFutureLessonPriceUpdates(
   lessons: Lesson[],
   students: Student[],

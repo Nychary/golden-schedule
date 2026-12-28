@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import sharp from 'sharp';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const temporaryDirectories: string[] = [];
 
@@ -64,6 +64,9 @@ async function countPixels(
 
   return count;
 }
+
+// Every case starts the script in its own process and handles full-size images.
+vi.setConfig({ testTimeout: 30_000 });
 
 describe('prepare-character reference geometry', () => {
   afterEach(() => {

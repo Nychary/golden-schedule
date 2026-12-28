@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const schema = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
+// Git on Windows can check the file out with other line endings.
+const schema = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 function functionDefinition(name: string) {
   return schema.match(
@@ -10,6 +11,10 @@ function functionDefinition(name: string) {
 }
 
 describe('public schedule SQL contract', () => {
+  it('indexes lessons by date, which every write and every public request searches by', () => {
+    expect(schema).toMatch(/create index if not exists lessons_date_time\s+on public\.lessons \(lesson_date, lesson_time\);/);
+  });
+
   it('keeps the share table private and enforces one active token', () => {
     expect(schema).toMatch(/create table if not exists public\.schedule_shares\s*\([\s\S]*token uuid primary key default gen_random_uuid\(\)[\s\S]*revoked_at timestamptz/s);
     expect(schema).toMatch(/create unique index if not exists schedule_shares_one_active[\s\S]*where revoked_at is null;/s);
@@ -87,6 +92,23 @@ describe('public schedule SQL contract', () => {
     expect(schema).toMatch(/revoke select, insert, update, delete on public\.students from anon;/);
     expect(schema).toMatch(/revoke select, insert, update, delete on public\.user_roles from anon;/);
     expect(schema).toMatch(/revoke all on public\.schedule_shares from anon, authenticated;/);
+  });
+
+  it('seeds students only into an empty table so a rerun cannot restore deleted ones', () => {
+    const seed = schema.match(/insert into public\.students[\s\S]*?;/)?.[0] ?? '';
+
+    expect(seed).toMatch(/where not exists \(select 1 from public\.students\)/);
+  });
+
+  it('gives accounts without an assigned role no editing rights', () => {
+    const accessFunction = functionDefinition('current_user_access_level');
+
+    expect(accessFunction).toContain("'readonly'\n  );");
+    expect(accessFunction).not.toContain("'editor'");
+  });
+
+  it('keeps personal emails out of the public repository', () => {
+    expect(schema).not.toMatch(/[\w.+-]+@[\w-]+\.\w+/);
   });
 
   it('reports an out-of-range week separately from a dead link', () => {

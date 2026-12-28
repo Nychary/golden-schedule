@@ -299,22 +299,7 @@ const { data, info } = await sharp(reconstructedPng)
   .raw()
   .toBuffer({ resolveWithObject: true });
 
-let visibleLeftX = info.width;
-for (let x = 0; x < info.width; x += 1) {
-  let visiblePixels = 0;
-  for (let y = 0; y < info.height; y += 1) {
-    const alpha = data[(y * info.width + x) * info.channels + 3];
-    if (alpha >= alphaThreshold) visiblePixels += 1;
-  }
-  if (visiblePixels >= minimumVisiblePixelsPerColumn) {
-    visibleLeftX = x;
-    break;
-  }
-}
-
-if (visibleLeftX === info.width) {
-  throw new Error('Prepared character has no visible alpha content');
-}
+const visibleLeftX = await readMeaningfulVisibleLeft(reconstructedPng);
 
 const cornerAlpha = [
   data[3],

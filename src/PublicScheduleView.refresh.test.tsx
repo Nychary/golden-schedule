@@ -320,6 +320,44 @@ describe('public schedule refresh lifecycle', () => {
     expect(container.textContent).not.toContain('Катя 1');
   });
 
+  it('applies a slow response even when a newer refresh has already started', async () => {
+    const slowLoad = deferred<PublicLesson[]>();
+    const loadWeek = vi.fn()
+      .mockReturnValueOnce(slowLoad.promise)
+      .mockReturnValue(new Promise<PublicLesson[]>(() => {}));
+    await renderView(loadWeek);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(refreshMs);
+    });
+    expect(loadWeek).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      slowLoad.resolve(currentLessons);
+      await slowLoad.promise;
+    });
+
+    expect(container.textContent).toContain('Катя 1');
+  });
+
+  it('ignores an older response that arrives after a newer one', async () => {
+    const slowRefresh = deferred<PublicLesson[]>();
+    const loadWeek = vi.fn()
+      .mockResolvedValueOnce([])
+      .mockReturnValueOnce(slowRefresh.promise)
+      .mockResolvedValueOnce(currentLessons);
+    await renderView(loadWeek);
+
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    expect(container.textContent).toContain('Катя 1');
+    await act(async () => {
+      slowRefresh.resolve([]);
+      await slowRefresh.promise;
+    });
+
+    expect(container.textContent).toContain('Катя 1');
+  });
+
   it('follows the calendar into the next week while the page stays open', async () => {
     let movingDate = new Date('2026-08-23T23:59:50');
     const movingNow = () => movingDate;

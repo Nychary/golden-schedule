@@ -41,11 +41,15 @@ vi.mock('./supabaseClient', () => ({
   },
 }));
 
+vi.mock('./calendarDates', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./calendarDates')>()),
+  getTodayIso: () => '2026-08-10',
+}));
+
 vi.mock('./scheduleStorage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./scheduleStorage')>();
   return {
     ...actual,
-    getTodayIso: () => '2026-08-10',
     loadLessons: storageMocks.loadLessons,
     loadStudents: storageMocks.loadStudents,
     saveLessons: storageMocks.saveLessons,
@@ -129,6 +133,7 @@ describe('public schedule sharing access', () => {
     act(() => root.unmount());
     container.remove();
     localStorage.clear();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -192,7 +197,7 @@ describe('public schedule sharing access', () => {
 
   it('cancels a pending rotation when editor access is lost', async () => {
     const pendingRotation = deferred<string>();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.stubGlobal('confirm', () => true);
     shareMocks.rotatePublicScheduleToken.mockReturnValueOnce(pendingRotation.promise);
     accessMocks.loadCurrentAccessLevel
       .mockResolvedValueOnce('editor')
@@ -222,7 +227,7 @@ describe('public schedule sharing access', () => {
     });
 
     expect(writeText).not.toHaveBeenCalled();
-    expect(document.body.querySelector('.share-schedule-status')).toBeNull();
+    expect(document.body.querySelector('.modal-text')).toBeNull();
   });
 
   it('closes an open share dialog when the session ends', async () => {

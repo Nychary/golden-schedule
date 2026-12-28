@@ -9,7 +9,7 @@ import type { Lesson, Student } from './types';
 
 const maryam: Student = {
   id: 'student-maryam',
-  firstName: 'РњР°СЂСЊСЏРј',
+  firstName: 'Марьям',
   lastName: '',
   subject: 'english',
   pricePerLesson: 350,
@@ -18,7 +18,7 @@ const maryam: Student = {
 function lesson(overrides: Partial<Lesson> = {}): Lesson {
   return {
     id: 'lesson-1',
-    student: 'РњР°СЂСЊСЏРј',
+    student: 'Марьям',
     subject: 'english',
     date: '2026-08-11',
     time: '12:00',
@@ -39,8 +39,8 @@ describe('future lesson price synchronization', () => {
   });
 
   it('resolves a matched student price in kopecks', () => {
-    expect(getStudentBasePriceKopecks([maryam], 'english', 'РњР°СЂСЊСЏРј')).toBe(35_000);
-    expect(getStudentBasePriceKopecks([maryam], 'physics', 'РњР°СЂСЊСЏРј')).toBeUndefined();
+    expect(getStudentBasePriceKopecks([maryam], 'english', 'Марьям')).toBe(35_000);
+    expect(getStudentBasePriceKopecks([maryam], 'physics', 'Марьям')).toBeUndefined();
   });
 
   it('accepts a zero price and rejects invalid student prices', () => {
@@ -49,10 +49,10 @@ describe('future lesson price synchronization', () => {
     const negativePriceStudent = { ...maryam, pricePerLesson: -350 };
     const infinitePriceStudent = { ...maryam, pricePerLesson: Infinity };
 
-    expect(getStudentBasePriceKopecks([zeroPriceStudent], 'english', 'РњР°СЂСЊСЏРј')).toBe(0);
-    expect(getStudentBasePriceKopecks([fractionalPriceStudent], 'english', 'РњР°СЂСЊСЏРј')).toBeUndefined();
-    expect(getStudentBasePriceKopecks([negativePriceStudent], 'english', 'РњР°СЂСЊСЏРј')).toBeUndefined();
-    expect(getStudentBasePriceKopecks([infinitePriceStudent], 'english', 'РњР°СЂСЊСЏРј')).toBeUndefined();
+    expect(getStudentBasePriceKopecks([zeroPriceStudent], 'english', 'Марьям')).toBe(0);
+    expect(getStudentBasePriceKopecks([fractionalPriceStudent], 'english', 'Марьям')).toBeUndefined();
+    expect(getStudentBasePriceKopecks([negativePriceStudent], 'english', 'Марьям')).toBeUndefined();
+    expect(getStudentBasePriceKopecks([infinitePriceStudent], 'english', 'Марьям')).toBeUndefined();
 
     const upcoming = lesson({ time: '13:00' });
     expect(synchronizeUpcomingLessonPrice(upcoming, [fractionalPriceStudent], now)).toBe(upcoming);
@@ -73,7 +73,7 @@ describe('future lesson price synchronization', () => {
   });
 
   it('preserves a future lesson when no student matches', () => {
-    const unmatched = lesson({ student: 'РќРµРёР·РІРµСЃС‚РЅС‹Р№ СѓС‡РµРЅРёРє', time: '13:00', basePriceKopecks: 12_300 });
+    const unmatched = lesson({ student: 'Неизвестный ученик', time: '13:00', basePriceKopecks: 12_300 });
     expect(synchronizeUpcomingLessonPrice(unmatched, [maryam], now)).toBe(unmatched);
     expect(collectFutureLessonPriceUpdates([unmatched], [maryam], now)).toEqual([]);
   });

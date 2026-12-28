@@ -1,6 +1,17 @@
-import type { Lesson } from './types';
+import { isValidIsoDate } from './calendarDates';
+import { minutesToTime, timeToMinutes } from './clockTime';
+import type { DraftLesson, Lesson } from './types';
 
+/**
+ * Scheduling and price rules. The end-of-day and overlap rules are repeated by the
+ * `validate_lesson_interval` trigger in `supabase/schema.sql`, which stays the final authority.
+ */
+export const SCHEDULE_START_MINUTES = 9 * 60;
 export const SCHEDULE_END_MINUTES = 21 * 60;
+
+export const LESSON_OUT_OF_BOUNDS_MESSAGE =
+  `Урок должен закончиться не позднее ${minutesToTime(SCHEDULE_END_MINUTES)}.`;
+export const LESSON_CONFLICT_MESSAGE = 'В это время уже есть другой урок.';
 
 type LessonInterval = Pick<Lesson, 'id' | 'date' | 'time' | 'durationMinutes'>;
 
@@ -12,15 +23,6 @@ export type LessonConflict = {
   conflictingTime: string;
 };
 
-function timeToMinutes(time: string) {
-  const [hours, minutes] = time.split(':').map(Number);
-  return hours * 60 + minutes;
-}
-
-function minutesToTime(minutes: number) {
-  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-}
-
 export function getLessonEndTime(lesson: Pick<Lesson, 'time' | 'durationMinutes'>) {
   return minutesToTime(timeToMinutes(lesson.time) + lesson.durationMinutes);
 }
@@ -29,6 +31,7 @@ export function isLessonWithinSchedule(lesson: Pick<Lesson, 'time' | 'durationMi
   return timeToMinutes(lesson.time) + lesson.durationMinutes <= SCHEDULE_END_MINUTES;
 }
 
+/** Lessons that only touch, such as 10:00–11:00 and 11:00–12:00, do not overlap. */
 export function doLessonsOverlap(first: LessonInterval, second: LessonInterval) {
   if (first.date !== second.date) return false;
   const firstStart = timeToMinutes(first.time);
@@ -36,6 +39,7 @@ export function doLessonsOverlap(first: LessonInterval, second: LessonInterval) 
   return firstStart < secondStart + second.durationMinutes && secondStart < firstStart + first.durationMinutes;
 }
 
+/** Lists every overlap between the candidates and other stored lessons. A lesson never conflicts with itself. */
 export function findLessonConflicts(candidates: LessonInterval[], existingLessons: LessonInterval[]): LessonConflict[] {
   return candidates.flatMap((candidate) =>
     existingLessons
@@ -50,6 +54,25 @@ export function findLessonConflicts(candidates: LessonInterval[], existingLesson
   );
 }
 
+/** Explains which required field of the lesson form is missing, or returns `null`. */
+export function getLessonDraftError(draft: DraftLesson) {
+  if (!draft.student.trim()) return 'Выбери адепта.';
+  if (!isValidIsoDate(draft.date)) return 'Выбери дату урока.';
+  return null;
+}
+
+/** Translates the error codes raised by the database trigger; any other error gets the fallback text. */
+export function describeLessonSaveError(error: unknown, fallback: string) {
+  const message = typeof error === 'object' && error !== null && 'message' in error
+    ? String(error.message)
+    : String(error);
+
+  if (message.includes('lesson_out_of_bounds')) return LESSON_OUT_OF_BOUNDS_MESSAGE;
+  if (message.includes('lesson_time_conflict')) return LESSON_CONFLICT_MESSAGE;
+  return fallback;
+}
+
+/** `basePriceKopecks` is the price of 60 minutes, so a 90 minute lesson costs one and a half times as much. */
 export function getLessonTotalPriceKopecks(lesson: Pick<Lesson, 'basePriceKopecks' | 'durationMinutes'>) {
   const totalPriceKopecks = (lesson.basePriceKopecks * lesson.durationMinutes) / 60;
   if (!Number.isInteger(totalPriceKopecks)) {
@@ -58,6 +81,7 @@ export function getLessonTotalPriceKopecks(lesson: Pick<Lesson, 'basePriceKopeck
   return totalPriceKopecks;
 }
 
+/** Kopecks are shown only when the amount is not a whole number of units: `325 моры`, `487,50 моры`. */
 export function formatPriceKopecks(priceKopecks: number) {
   const hasKopecks = priceKopecks % 100 !== 0;
   const priceFormatter = new Intl.NumberFormat('ru-RU', {

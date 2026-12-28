@@ -8,7 +8,6 @@ import type { Lesson, Student } from './types';
 const storageMocks = vi.hoisted(() => ({
   loadLessons: vi.fn(),
   loadStudents: vi.fn(),
-  saveLesson: vi.fn(),
   saveLessons: vi.fn(),
 }));
 
@@ -16,15 +15,18 @@ vi.mock('./supabaseClient', () => ({
   supabase: null,
 }));
 
+vi.mock('./calendarDates', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./calendarDates')>()),
+  getTodayIso: () => '2026-08-10',
+}));
+
 vi.mock('./scheduleStorage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./scheduleStorage')>();
 
   return {
     ...actual,
-    getTodayIso: () => '2026-08-10',
     loadLessons: storageMocks.loadLessons,
     loadStudents: storageMocks.loadStudents,
-    saveLesson: storageMocks.saveLesson,
     saveLessons: storageMocks.saveLessons,
   };
 });
@@ -72,7 +74,6 @@ describe('lesson editing', () => {
     localStorage.clear();
     storageMocks.loadLessons.mockReset().mockResolvedValue([]);
     storageMocks.loadStudents.mockReset().mockResolvedValue([anna]);
-    storageMocks.saveLesson.mockReset().mockImplementation(async (savedLesson: Lesson) => savedLesson);
     storageMocks.saveLessons.mockReset().mockImplementation(async (savedLessons: Lesson[]) => savedLessons);
     container = document.createElement('div');
     document.body.append(container);
@@ -175,7 +176,6 @@ describe('lesson editing', () => {
     expect(storageMocks.saveLessons).toHaveBeenCalledWith([
       expect.objectContaining({ durationMinutes: 90, basePriceKopecks: 32_500 }),
     ]);
-    expect(storageMocks.saveLesson).not.toHaveBeenCalled();
   });
 
   it('keeps the saved price when only duration changes', async () => {
@@ -215,7 +215,6 @@ describe('lesson editing', () => {
 
     expect(storageMocks.saveLessons).toHaveBeenCalledTimes(1);
     expect(storageMocks.saveLessons.mock.calls[0]?.[0]).toHaveLength(26);
-    expect(storageMocks.saveLesson).not.toHaveBeenCalled();
   });
 
   it('rejects a whole recurring series and lists all conflicting dates', async () => {
@@ -232,7 +231,6 @@ describe('lesson editing', () => {
     await submit(modal);
 
     expect(storageMocks.saveLessons).not.toHaveBeenCalled();
-    expect(storageMocks.saveLesson).not.toHaveBeenCalled();
     expect(document.body.querySelector('.lesson-modal')).not.toBeNull();
     const errorText = document.body.querySelector('.lesson-editor-error')?.textContent ?? '';
     expect(errorText).toContain('10.08.2026 09:00');
@@ -251,6 +249,27 @@ describe('lesson editing', () => {
     expect(storageMocks.saveLessons).not.toHaveBeenCalled();
     expect(document.body.querySelector('.lesson-modal')).not.toBeNull();
     expect(document.body.querySelector('.lesson-editor-error')?.textContent).toContain('21:00');
+  });
+
+  it.each([
+    ['cleared', ''],
+    ['given a five-digit year', '12026-08-10'],
+  ])('keeps the editor usable and refuses to save when the date is %s', async (_description, date) => {
+    await renderApp();
+    const modal = await openFirstSlot();
+    await chooseStudent(modal, 'Анна');
+    const dateInput = modal.querySelector<HTMLInputElement>('input[type="date"]')!;
+
+    await act(async () => {
+      // happy-dom sanitizes the value setter, so the raw browser value is injected directly.
+      Object.defineProperty(dateInput, 'value', { configurable: true, value: date, writable: true });
+      dateInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(document.body.querySelector('.lesson-modal')).not.toBeNull();
+    await submit(modal);
+
+    expect(storageMocks.saveLessons).not.toHaveBeenCalled();
+    expect(document.body.querySelector('.lesson-editor-error')?.textContent).toContain('дату');
   });
 
   it('moves a historical lesson into the future with its duration and current tariff', async () => {

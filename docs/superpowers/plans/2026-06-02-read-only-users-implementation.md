@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add Supabase-backed read-only access for `valiera.kuliesh.2001@yandex.ru` and `nata_williams@mail.ru`.
+**Goal:** Add Supabase-backed read-only access for `reader-1@example.com` and `reader-2@example.com`.
 
 **Architecture:** Supabase RLS is the source of truth for write permissions. A small frontend access-control helper loads the current user's role and the React UI uses that role to hide or disable editing actions.
 
@@ -175,8 +175,8 @@ as $$
     ),
     case
       when lower(auth.jwt() ->> 'email') in (
-        'valiera.kuliesh.2001@yandex.ru',
-        'nata_williams@mail.ru'
+        'reader-1@example.com',
+        'reader-2@example.com'
       ) then 'readonly'
       else 'editor'
     end
@@ -343,8 +343,8 @@ insert into public.user_roles (user_id, email, access_level)
 select auth_users.id, auth_users.email, 'readonly'
 from auth.users as auth_users
 where lower(auth_users.email) in (
-  'valiera.kuliesh.2001@yandex.ru',
-  'nata_williams@mail.ru'
+  'reader-1@example.com',
+  'reader-2@example.com'
 )
 on conflict (user_id) do update
 set
@@ -737,8 +737,8 @@ In Supabase Dashboard:
 1. Open Authentication.
 2. Open Users.
 3. Create users for:
-   - `valiera.kuliesh.2001@yandex.ru`
-   - `nata_williams@mail.ru`
+   - `reader-1@example.com`
+   - `reader-2@example.com`
 4. Assign temporary passwords.
 5. If email confirmation is enabled, mark the users confirmed or send invite/reset links.
 
@@ -762,8 +762,8 @@ Run in Supabase SQL Editor:
 select email, access_level
 from public.user_roles
 where lower(email) in (
-  'valiera.kuliesh.2001@yandex.ru',
-  'nata_williams@mail.ru'
+  'reader-1@example.com',
+  'reader-2@example.com'
 )
 order by email;
 ```
@@ -771,8 +771,8 @@ order by email;
 Expected:
 
 ```text
-nata_williams@mail.ru | readonly
-valiera.kuliesh.2001@yandex.ru | readonly
+reader-2@example.com | readonly
+reader-1@example.com | readonly
 ```
 
 - [ ] **Step 4: Manual UI verification**
@@ -806,7 +806,7 @@ select set_config(
   (
     select auth_users.id::text
     from auth.users as auth_users
-    where lower(auth_users.email) = 'valiera.kuliesh.2001@yandex.ru'
+    where lower(auth_users.email) = 'reader-1@example.com'
     limit 1
   ),
   true

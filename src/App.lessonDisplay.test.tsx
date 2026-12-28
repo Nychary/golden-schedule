@@ -18,12 +18,16 @@ vi.mock('./supabaseClient', () => ({
   supabase: null,
 }));
 
+vi.mock('./calendarDates', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./calendarDates')>()),
+  getTodayIso: () => '2026-08-10',
+}));
+
 vi.mock('./scheduleStorage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./scheduleStorage')>();
 
   return {
     ...actual,
-    getTodayIso: () => '2026-08-10',
     loadLessons: storageMocks.loadLessons,
     loadStudents: storageMocks.loadStudents,
   };
@@ -115,7 +119,7 @@ describe('lesson duration and price display', () => {
     );
 
     expect(timeRange?.textContent).toBe('12:30–14:00');
-    expect(document.defaultView.getComputedStyle(timeRange as HTMLElement).whiteSpace).toBe('nowrap');
+    expect(window.getComputedStyle(timeRange as HTMLElement).whiteSpace).toBe('nowrap');
   });
 
   it('keeps adjacent offset lesson cards in the shared calendar stacking order', async () => {
@@ -142,10 +146,10 @@ describe('lesson duration and price display', () => {
     expect(secondSlot?.classList.contains('has-lesson')).toBe(true);
     expect(firstRow?.nextElementSibling).toBe(secondRow);
     expect(stylesheet.sheet?.cssRules.length).toBeGreaterThan(0);
-    expect(document.defaultView.getComputedStyle(firstSlot as HTMLElement).overflow).toBe('visible');
-    expect(document.defaultView.getComputedStyle(firstSlot as HTMLElement).zIndex).toBe('auto');
-    expect(document.defaultView.getComputedStyle(secondSlot as HTMLElement).zIndex).toBe('auto');
-    expect(document.defaultView.getComputedStyle(firstCard as HTMLElement).zIndex).toBe('2');
-    expect(document.defaultView.getComputedStyle(header as HTMLElement).zIndex).toBe('4');
+    expect(window.getComputedStyle(firstSlot as HTMLElement).overflow).toBe('visible');
+    expect(window.getComputedStyle(firstSlot as HTMLElement).zIndex).toBe('auto');
+    expect(window.getComputedStyle(secondSlot as HTMLElement).zIndex).toBe('auto');
+    expect(window.getComputedStyle(firstCard as HTMLElement).zIndex).toBe('2');
+    expect(window.getComputedStyle(header as HTMLElement).zIndex).toBe('4');
   });
 });

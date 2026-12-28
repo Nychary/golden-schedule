@@ -1,11 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const FILES_WITH_RUSSIAN_TEXT = [
   'README.md',
-  'src/App.tsx',
-  'src/scheduleStorage.ts',
   'supabase/schema.sql',
+  ...readdirSync('src').filter((file) => /\.tsx?$/.test(file)).map((file) => `src/${file}`),
 ];
 
 const RUSSIAN_ALPHABET =

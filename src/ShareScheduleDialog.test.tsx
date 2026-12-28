@@ -2,7 +2,7 @@
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 const storageMocks = vi.hoisted(() => ({
   getOrCreatePublicScheduleToken: vi.fn(),
@@ -29,11 +29,18 @@ function deferred<Value>() {
   return { promise, resolve, reject };
 }
 
+/** happy-dom has no confirm() of its own. */
+function stubConfirm(answer: boolean) {
+  const confirm = vi.fn(() => answer);
+  vi.stubGlobal('confirm', confirm);
+  return confirm;
+}
+
 describe('share schedule dialog', () => {
   let container: HTMLDivElement;
   let root: Root;
-  let onClose: ReturnType<typeof vi.fn>;
-  let writeText: ReturnType<typeof vi.fn>;
+  let onClose: Mock<() => void>;
+  let writeText: Mock<(text: string) => Promise<void>>;
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -54,6 +61,7 @@ describe('share schedule dialog', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -107,7 +115,7 @@ describe('share schedule dialog', () => {
 
   it('blocks rotation while an earlier clipboard write is pending', async () => {
     const pendingCopy = deferred<void>();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const confirm = stubConfirm(true);
     writeText.mockReturnValueOnce(pendingCopy.promise);
     await renderDialog();
 
@@ -147,7 +155,7 @@ describe('share schedule dialog', () => {
       await Promise.resolve();
     });
 
-    const closeButton = document.body.querySelector<HTMLButtonElement>('.share-schedule-close');
+    const closeButton = document.body.querySelector<HTMLButtonElement>('.share-schedule-modal [title="Закрыть"]');
     expect(closeButton?.disabled).toBe(true);
     await act(async () => {
       closeButton?.click();
@@ -163,11 +171,11 @@ describe('share schedule dialog', () => {
       await pendingCopy.promise.catch(() => undefined);
     });
 
-    expect(document.body.querySelector('.share-schedule-status')).toBeNull();
+    expect(document.body.querySelector('.modal-text')).toBeNull();
   });
 
   it('does not rotate when confirmation is declined', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    stubConfirm(false);
     await renderDialog();
 
     await act(async () => {
@@ -179,7 +187,7 @@ describe('share schedule dialog', () => {
   });
 
   it('rotates once, displays the replacement link, and copies that new link', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    stubConfirm(true);
     writeText.mockImplementation(async (copiedLink: string) => {
       expect(getLinkInput()?.value).toBe(rotatedLink);
       expect(copiedLink).toBe(rotatedLink);
@@ -200,7 +208,7 @@ describe('share schedule dialog', () => {
 
   it('cancels a deferred rotation after forced unmount and blocks user close while it is pending', async () => {
     const pendingRotation = deferred<string>();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    stubConfirm(true);
     storageMocks.rotatePublicScheduleToken.mockReturnValueOnce(pendingRotation.promise);
     await renderDialog();
 
@@ -209,7 +217,7 @@ describe('share schedule dialog', () => {
       await Promise.resolve();
     });
 
-    const closeButton = document.body.querySelector<HTMLButtonElement>('.share-schedule-close');
+    const closeButton = document.body.querySelector<HTMLButtonElement>('.share-schedule-modal [title="Закрыть"]');
     expect(closeButton?.disabled).toBe(true);
 
     await act(async () => {
@@ -230,7 +238,7 @@ describe('share schedule dialog', () => {
     });
 
     expect(writeText).not.toHaveBeenCalled();
-    expect(document.body.querySelector('.share-schedule-status')).toBeNull();
+    expect(document.body.querySelector('.modal-text')).toBeNull();
   });
 
   it('focuses the link and traps forward and backward tab navigation inside the dialog', async () => {
@@ -240,7 +248,7 @@ describe('share schedule dialog', () => {
     await renderDialog();
 
     const linkInput = getLinkInput();
-    const closeButton = document.body.querySelector<HTMLButtonElement>('.share-schedule-close');
+    const closeButton = document.body.querySelector<HTMLButtonElement>('.share-schedule-modal [title="Закрыть"]');
     const rotateButton = findButton('Обновить ссылку');
     expect(document.activeElement).toBe(linkInput);
 
@@ -286,7 +294,7 @@ describe('share schedule dialog', () => {
   });
 
   it('shows only the safe rotation failure message', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    stubConfirm(true);
     storageMocks.rotatePublicScheduleToken.mockRejectedValue(
       new Error('Не удалось обновить ссылку'),
     );
@@ -304,7 +312,7 @@ describe('share schedule dialog', () => {
     await renderDialog();
 
     await act(async () => {
-      document.body.querySelector<HTMLButtonElement>('.share-schedule-close')?.click();
+      document.body.querySelector<HTMLButtonElement>('.share-schedule-modal [title="Закрыть"]')?.click();
     });
 
     expect(onClose).toHaveBeenCalledOnce();

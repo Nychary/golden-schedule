@@ -30,12 +30,16 @@ vi.mock('./supabaseClient', () => ({
   },
 }));
 
+vi.mock('./calendarDates', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./calendarDates')>()),
+  getTodayIso: () => '2026-08-10',
+}));
+
 vi.mock('./scheduleStorage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./scheduleStorage')>();
 
   return {
     ...actual,
-    getTodayIso: () => '2026-08-10',
     loadLessons: storageMocks.loadLessons,
     loadStudents: storageMocks.loadStudents,
   };
@@ -88,14 +92,14 @@ describe('authenticated workspace scaling integration', () => {
     authMocks.getSession.mockResolvedValue({ data: { session: null } });
 
     await act(async () => {
-      root.render(<App initialTheme="light" />);
+      root.render(<App />);
     });
 
     expect(container.querySelector('.login-shell')).not.toBeNull();
     expect(container.querySelector('.workspace-viewport')).toBeNull();
     expect(container.querySelector('.login-character')).not.toBeNull();
     const loginImage = container.querySelector<HTMLImageElement>('.login-character img');
-    expect(loginImage?.getAttribute('src')).toContain('ultimate.png');
+    expect(loginImage?.getAttribute('src')).toContain('ultimate.webp');
   });
 
   it('wraps only the authenticated app and reserves its character column', async () => {
@@ -104,7 +108,7 @@ describe('authenticated workspace scaling integration', () => {
     });
 
     await act(async () => {
-      root.render(<App initialTheme="light" />);
+      root.render(<App />);
     });
 
     expect(container.querySelector('.workspace-viewport')).not.toBeNull();
@@ -113,7 +117,7 @@ describe('authenticated workspace scaling integration', () => {
     expect(container.querySelector('.layout-shell > .character-panel')).toBeNull();
     expect(container.querySelector('.workspace-character img')).not.toBeNull();
     const workspaceImage = container.querySelector<HTMLImageElement>('.workspace-character img');
-    expect(workspaceImage?.getAttribute('src')).toContain('ultimate.png');
+    expect(workspaceImage?.getAttribute('src')).toContain('ultimate.webp');
   });
 
   it('renders the lesson editor outside the transformed workspace canvas', async () => {

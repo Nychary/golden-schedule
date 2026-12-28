@@ -4,8 +4,8 @@
 
 Create read-only access for two Supabase Auth users:
 
-- `valiera.kuliesh.2001@yandex.ru`
-- `nata_williams@mail.ru`
+- `reader-1@example.com`
+- `reader-2@example.com`
 
 These users must be able to log in and view the existing schedule and students. They must not be able to create, edit, move, or delete lessons, students, or student prices.
 

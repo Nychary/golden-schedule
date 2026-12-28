@@ -1,8 +1,22 @@
-import type { Lesson, Student, Subject } from './types';
+import { addDays, getTodayIso } from './calendarDates';
+import { sortLessons } from './lessons';
+import { formatStudentName, normalizePrice, sortStudents } from './students';
 import { supabase } from './supabaseClient';
+import type { Lesson, Student, Subject } from './types';
+
+/**
+ * Reads and writes lessons and students. With Supabase configured the data lives in the database
+ * and every failure is thrown to the caller; without it the data lives in this browser's localStorage.
+ */
 
 const STORAGE_KEY = 'tutor-scheduler-lessons-v1';
 const STUDENTS_STORAGE_KEY = 'tutor-scheduler-students-v1';
+
+const LESSON_SELECT = 'id, student, subject, lesson_date, lesson_time, duration_minutes, base_price_kopecks, note';
+const STUDENT_SELECT = 'id, first_name, last_name, subject, price_per_lesson';
+
+/** Supabase returns at most 1000 rows per request by default. */
+const LESSON_PAGE_SIZE = 1000;
 
 type LessonRow = {
   id: string;
@@ -15,8 +29,6 @@ type LessonRow = {
   note: string | null;
 };
 
-const LESSON_SELECT = 'id, student, subject, lesson_date, lesson_time, duration_minutes, base_price_kopecks, note';
-
 type StudentRow = {
   id: string;
   first_name: string;
@@ -27,7 +39,8 @@ type StudentRow = {
 
 export const scheduleStorageMode = supabase ? 'online' : 'local';
 
-export const INITIAL_STUDENTS: Student[] = ([
+/** Demo data for the local mode; it is shown until the first change is saved. */
+const INITIAL_STUDENTS: Student[] = ([
   { id: 'student-1', firstName: 'Ярослав', lastName: '', subject: 'english' },
   { id: 'student-2', firstName: 'Маша', lastName: '', subject: 'english' },
   { id: 'student-3', firstName: 'Даша', lastName: '', subject: 'english' },
@@ -38,7 +51,7 @@ export const INITIAL_STUDENTS: Student[] = ([
   { id: 'student-8', firstName: 'Соня', lastName: '', subject: 'physics' },
 ] as Array<Omit<Student, 'pricePerLesson'>>).map((student) => ({ ...student, pricePerLesson: 0 }));
 
-export const INITIAL_LESSONS: Lesson[] = [
+const INITIAL_LESSONS: Lesson[] = [
   {
     id: 'sample-1',
     student: 'Маша',
@@ -51,7 +64,7 @@ export const INITIAL_LESSONS: Lesson[] = [
   },
   {
     id: 'sample-2',
-    student: 'Илья',
+    student: 'Миша',
     subject: 'physics',
     date: addDays(getTodayIso(), 1),
     time: '16:00',
@@ -61,21 +74,6 @@ export const INITIAL_LESSONS: Lesson[] = [
   },
 ];
 
-export function getTodayIso() {
-  return toIsoDate(new Date());
-}
-
-export function toIsoDate(date: Date) {
-  const offsetDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return offsetDate.toISOString().slice(0, 10);
-}
-
-export function addDays(isoDate: string, amount: number) {
-  const date = new Date(`${isoDate}T12:00:00`);
-  date.setDate(date.getDate() + amount);
-  return toIsoDate(date);
-}
-
 export async function loadStudents(): Promise<Student[]> {
   if (!supabase) {
     return readLocalStudents();
@@ -83,7 +81,7 @@ export async function loadStudents(): Promise<Student[]> {
 
   const { data, error } = await supabase
     .from('students')
-    .select('id, first_name, last_name, subject, price_per_lesson')
+    .select(STUDENT_SELECT)
     .order('subject', { ascending: true })
     .order('first_name', { ascending: true })
     .order('last_name', { ascending: true });
@@ -92,24 +90,22 @@ export async function loadStudents(): Promise<Student[]> {
     throw error;
   }
 
-  return (data ?? []).map(rowToStudent);
+  return data.map(rowToStudent);
 }
 
 export async function saveStudent(student: Student): Promise<Student> {
   if (!supabase) {
-    const students = readLocalStudents();
-    const nextStudents = sortStudents([
-      ...students.filter((item) => item.id !== student.id),
+    writeLocalStudents([
+      ...readLocalStudents().filter((item) => item.id !== student.id),
       student,
     ]);
-    writeLocalStudents(nextStudents);
     return student;
   }
 
   const { data, error } = await supabase
     .from('students')
     .upsert(studentToRow(student), { onConflict: 'id' })
-    .select('id, first_name, last_name, subject, price_per_lesson')
+    .select(STUDENT_SELECT)
     .single();
 
   if (error) {
@@ -119,6 +115,7 @@ export async function saveStudent(student: Student): Promise<Student> {
   return rowToStudent(data);
 }
 
+/** Lessons keep the name and price of a removed student. */
 export async function removeStudent(studentId: string): Promise<void> {
   if (!supabase) {
     writeLocalStudents(readLocalStudents().filter((student) => student.id !== studentId));
@@ -132,61 +129,48 @@ export async function removeStudent(studentId: string): Promise<void> {
   }
 }
 
+/**
+ * Loads the whole schedule page by page. A single request would silently drop the latest
+ * lessons once the table outgrows the server's row limit.
+ */
 export async function loadLessons(): Promise<Lesson[]> {
   if (!supabase) {
     return readLocalLessons();
   }
 
-  const { data, error } = await supabase
-    .from('lessons')
-    .select(LESSON_SELECT)
-    .order('lesson_date', { ascending: true })
-    .order('lesson_time', { ascending: true });
+  const rows: LessonRow[] = [];
+  while (true) {
+    const { data, error, count } = await supabase
+      .from('lessons')
+      .select(LESSON_SELECT, { count: 'exact' })
+      .order('lesson_date', { ascending: true })
+      .order('lesson_time', { ascending: true })
+      // The id makes the order unambiguous, so no lesson is skipped or repeated between pages.
+      .order('id', { ascending: true })
+      .range(rows.length, rows.length + LESSON_PAGE_SIZE - 1);
 
-  if (error) {
-    throw error;
+    if (error) {
+      throw error;
+    }
+
+    rows.push(...data);
+    // The total decides when to stop because the server limit may be smaller than the page size.
+    if (!data.length || rows.length >= (count ?? 0)) {
+      return rows.map(rowToLesson);
+    }
   }
-
-  return (data ?? []).map(rowToLesson);
 }
 
-export async function saveLesson(lesson: Lesson): Promise<Lesson> {
-  const lessonToSave = normalizeLesson(lesson);
-
-  if (!supabase) {
-    const lessons = readLocalLessons();
-    const nextLessons = sortLessons([
-      ...lessons.filter((item) => item.id !== lessonToSave.id),
-      lessonToSave,
-    ]);
-    writeLocalLessons(nextLessons);
-    return lessonToSave;
-  }
-
-  const { data, error } = await supabase
-    .from('lessons')
-    .upsert(lessonToRow(lessonToSave), { onConflict: 'id' })
-    .select(LESSON_SELECT)
-    .single();
-
-  if (error) {
-    throw error;
-  }
-
-  return rowToLesson(data);
-}
-
+/** Saves all lessons in one request, so a series is stored completely or not at all. */
 export async function saveLessons(lessonsToSave: Lesson[]): Promise<Lesson[]> {
   const normalizedLessons = lessonsToSave.map(normalizeLesson);
 
   if (!supabase) {
-    const lessons = readLocalLessons();
     const ids = new Set(normalizedLessons.map((lesson) => lesson.id));
-    const nextLessons = sortLessons([
-      ...lessons.filter((lesson) => !ids.has(lesson.id)),
+    writeLocalLessons([
+      ...readLocalLessons().filter((lesson) => !ids.has(lesson.id)),
       ...normalizedLessons,
     ]);
-    writeLocalLessons(nextLessons);
     return normalizedLessons;
   }
 
@@ -199,7 +183,7 @@ export async function saveLessons(lessonsToSave: Lesson[]): Promise<Lesson[]> {
     throw error;
   }
 
-  return (data ?? []).map(rowToLesson);
+  return data.map(rowToLesson);
 }
 
 export async function removeLesson(lessonId: string): Promise<void> {
@@ -207,25 +191,27 @@ export async function removeLesson(lessonId: string): Promise<void> {
 }
 
 export async function removeLessons(lessonIds: string[]): Promise<void> {
-  const uniqueLessonIds = [...new Set(lessonIds)];
-
-  if (!uniqueLessonIds.length) {
+  if (!lessonIds.length) {
     return;
   }
 
   if (!supabase) {
-    const lessonIdsToRemove = new Set(uniqueLessonIds);
+    const lessonIdsToRemove = new Set(lessonIds);
     writeLocalLessons(readLocalLessons().filter((lesson) => !lessonIdsToRemove.has(lesson.id)));
     return;
   }
 
-  const { error } = await supabase.from('lessons').delete().in('id', uniqueLessonIds);
+  const { error } = await supabase.from('lessons').delete().in('id', lessonIds);
 
   if (error) {
     throw error;
   }
 }
 
+/**
+ * Lessons saved by early versions have no duration or price. They get 60 minutes and the current
+ * price of their student, and the result is stored so a later price change cannot rewrite history.
+ */
 function readLocalLessons() {
   let normalizedLessons: Lesson[];
   let needsMigration = false;
@@ -237,19 +223,16 @@ function readLocalLessons() {
     }
 
     const students = readLocalStudents();
-    normalizedLessons = (JSON.parse(stored) as Array<Partial<Lesson>>).map((storedLesson) => {
+    normalizedLessons = (JSON.parse(stored) as Lesson[]).map((storedLesson) => {
       const matchedStudent = students.find((student) =>
         student.subject === storedLesson.subject && formatStudentName(student) === storedLesson.student,
       );
-      const hasStoredPrice = Object.prototype.hasOwnProperty.call(storedLesson, 'basePriceKopecks');
-
       const normalizedLesson = normalizeLesson({
         ...storedLesson,
-        durationMinutes: storedLesson.durationMinutes as Lesson['durationMinutes'],
-        basePriceKopecks: hasStoredPrice
-          ? storedLesson.basePriceKopecks as number
+        basePriceKopecks: 'basePriceKopecks' in storedLesson
+          ? storedLesson.basePriceKopecks
           : (matchedStudent?.pricePerLesson ?? 0) * 100,
-      } as Lesson);
+      });
 
       if (
         storedLesson.durationMinutes !== normalizedLesson.durationMinutes
@@ -272,7 +255,7 @@ function readLocalLessons() {
 }
 
 function writeLocalLessons(lessons: Lesson[]) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(sortLessons(lessons.map(normalizeLesson))));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(sortLessons(lessons)));
 }
 
 function readLocalStudents() {
@@ -289,17 +272,15 @@ function writeLocalStudents(students: Student[]) {
 }
 
 function lessonToRow(lesson: Lesson) {
-  const normalizedLesson = normalizeLesson(lesson);
-
   return {
-    id: normalizedLesson.id,
-    student: normalizedLesson.student,
-    subject: normalizedLesson.subject,
-    lesson_date: normalizedLesson.date,
-    lesson_time: normalizedLesson.time,
-    duration_minutes: normalizedLesson.durationMinutes,
-    base_price_kopecks: normalizedLesson.basePriceKopecks,
-    note: normalizedLesson.note,
+    id: lesson.id,
+    student: lesson.student,
+    subject: lesson.subject,
+    lesson_date: lesson.date,
+    lesson_time: lesson.time,
+    duration_minutes: lesson.durationMinutes,
+    base_price_kopecks: lesson.basePriceKopecks,
+    note: lesson.note,
   };
 }
 
@@ -319,6 +300,7 @@ function rowToLesson(row: LessonRow): Lesson {
     student: row.student,
     subject: row.subject,
     date: row.lesson_date,
+    // Postgres returns HH:MM:SS.
     time: row.lesson_time.slice(0, 5),
     durationMinutes: row.duration_minutes as Lesson['durationMinutes'],
     basePriceKopecks: row.base_price_kopecks as number,
@@ -326,6 +308,10 @@ function rowToLesson(row: LessonRow): Lesson {
   });
 }
 
+/**
+ * Guards against stored values the types do not allow: an unknown duration becomes 60 minutes, and a
+ * price that cannot be charged in whole kopecks becomes zero instead of being rounded to a guess.
+ */
 function normalizeLesson(lesson: Lesson): Lesson {
   const durationMinutes = lesson.durationMinutes === 90 ? 90 : 60;
   const price = Number(lesson.basePriceKopecks);
@@ -343,13 +329,13 @@ function normalizeLesson(lesson: Lesson): Lesson {
 }
 
 function rowToStudent(row: StudentRow): Student {
-  return {
+  return normalizeStudent({
     id: row.id,
     firstName: row.first_name,
     lastName: row.last_name ?? '',
     subject: row.subject,
-    pricePerLesson: normalizePrice(row.price_per_lesson),
-  };
+    pricePerLesson: row.price_per_lesson ?? 0,
+  });
 }
 
 function normalizeStudent(student: Student): Student {
@@ -357,28 +343,4 @@ function normalizeStudent(student: Student): Student {
     ...student,
     pricePerLesson: normalizePrice(student.pricePerLesson),
   };
-}
-
-function normalizePrice(price: unknown) {
-  const normalizedPrice = Number(price);
-  return Number.isFinite(normalizedPrice) && normalizedPrice > 0 ? Math.round(normalizedPrice) : 0;
-}
-
-function sortLessons(lessons: Lesson[]) {
-  return [...lessons].sort((first, second) => `${first.date}${first.time}`.localeCompare(`${second.date}${second.time}`));
-}
-
-function sortStudents(students: Student[]) {
-  return [...students].sort((first, second) => {
-    const subjectOrder = first.subject.localeCompare(second.subject);
-    if (subjectOrder !== 0) {
-      return subjectOrder;
-    }
-
-    return formatStudentName(first).localeCompare(formatStudentName(second), 'ru');
-  });
-}
-
-function formatStudentName(student: Student) {
-  return [student.firstName, student.lastName].filter(Boolean).join(' ');
 }
