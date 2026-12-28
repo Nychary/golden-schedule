@@ -1,22 +1,27 @@
 import { addDays, getTodayIso } from './calendarDates';
-import { sortLessons } from './lessons';
+import { createEmptyLesson, mergeLessonUpdates, sortLessons } from './lessons';
 import { formatStudentName, normalizePrice, sortStudents } from './students';
 import { supabase } from './supabaseClient';
-import type { Lesson, Student, Subject } from './types';
+import type { Lesson, LessonChanges, Student, Subject } from './types';
 
 /**
  * Reads and writes lessons and students. With Supabase configured the data lives in the database
  * and every failure is thrown to the caller; without it the data lives in this browser's localStorage.
+ *
+ * Adding and changing are separate operations. A single "save" would bring back a record that was
+ * deleted on another device while this page still showed it.
  */
 
 const STORAGE_KEY = 'tutor-scheduler-lessons-v1';
 const STUDENTS_STORAGE_KEY = 'tutor-scheduler-students-v1';
 
-const LESSON_SELECT = 'id, student, subject, lesson_date, lesson_time, duration_minutes, base_price_kopecks, note';
 const STUDENT_SELECT = 'id, first_name, last_name, subject, price_per_lesson';
 
 /** Supabase returns at most 1000 rows per request by default. */
 const LESSON_PAGE_SIZE = 1000;
+
+/** The ids travel in the address of the request, and its length is limited. */
+const MAX_IDS_PER_REQUEST = 100;
 
 type LessonRow = {
   id: string;
@@ -27,7 +32,36 @@ type LessonRow = {
   duration_minutes?: number | null;
   base_price_kopecks?: number | null;
   note: string | null;
+  topic?: string;
+  homework?: string;
+  is_held?: boolean;
+  is_paid?: boolean;
 };
+
+type Row = Record<string, unknown>;
+
+const LESSON_COLUMNS: Record<keyof Lesson, string> = {
+  id: 'id',
+  student: 'student',
+  subject: 'subject',
+  date: 'lesson_date',
+  time: 'lesson_time',
+  durationMinutes: 'duration_minutes',
+  basePriceKopecks: 'base_price_kopecks',
+  note: 'note',
+  topic: 'topic',
+  homework: 'homework',
+  isHeld: 'is_held',
+  isPaid: 'is_paid',
+};
+
+/**
+ * Columns that an existing database gets only when schema.sql is run again. The site is published
+ * before that, so new lessons mention them only when they are filled in.
+ */
+const LATER_COLUMNS = ['topic', 'homework', 'is_held', 'is_paid'];
+
+const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 type StudentRow = {
   id: string;
@@ -36,6 +70,12 @@ type StudentRow = {
   subject: Subject;
   price_per_lesson?: number | null;
 };
+
+/** Some of the lessons were changed and the rest were not. */
+export class PartlySavedError extends Error {}
+
+/** The record to change is not there: it was deleted on another device or the rights were taken away. */
+export class MissingRecordError extends Error {}
 
 export const scheduleStorageMode = supabase ? 'online' : 'local';
 
@@ -53,23 +93,16 @@ const INITIAL_STUDENTS: Student[] = ([
 
 const INITIAL_LESSONS: Lesson[] = [
   {
+    ...createEmptyLesson(getTodayIso(), '10:00'),
     id: 'sample-1',
     student: 'Маша',
-    subject: 'english',
-    date: getTodayIso(),
-    time: '10:00',
-    durationMinutes: 60,
-    basePriceKopecks: 0,
     note: 'Повторить Past Simple',
   },
   {
+    ...createEmptyLesson(addDays(getTodayIso(), 1), '16:00'),
     id: 'sample-2',
     student: 'Миша',
     subject: 'physics',
-    date: addDays(getTodayIso(), 1),
-    time: '16:00',
-    durationMinutes: 60,
-    basePriceKopecks: 0,
     note: 'Задачи на силу трения',
   },
 ];
@@ -93,26 +126,44 @@ export async function loadStudents(): Promise<Student[]> {
   return data.map(rowToStudent);
 }
 
-export async function saveStudent(student: Student): Promise<Student> {
+export async function createStudent(student: Student): Promise<void> {
   if (!supabase) {
-    writeLocalStudents([
-      ...readLocalStudents().filter((item) => item.id !== student.id),
-      student,
-    ]);
-    return student;
+    writeLocalStudents([...readLocalStudents(), student]);
+    return;
   }
 
-  const { data, error } = await supabase
-    .from('students')
-    .upsert(studentToRow(student), { onConflict: 'id' })
-    .select(STUDENT_SELECT)
-    .single();
+  const { error } = await supabase.from('students').insert(studentToRow(student));
 
   if (error) {
     throw error;
   }
+}
 
-  return rowToStudent(data);
+/** Rejects with `MissingRecordError` when there is no such student. */
+export async function saveStudentPrice(studentId: string, pricePerLesson: number): Promise<void> {
+  if (!supabase) {
+    const students = readLocalStudents();
+    if (!students.some((student) => student.id === studentId)) {
+      throw new MissingRecordError();
+    }
+    writeLocalStudents(students.map((student) => (
+      student.id === studentId ? { ...student, pricePerLesson } : student
+    )));
+    return;
+  }
+
+  const { data, error } = await supabase
+    .from('students')
+    .update({ price_per_lesson: pricePerLesson })
+    .eq('id', studentId)
+    .select('id');
+
+  if (error) {
+    throw error;
+  }
+  if (!data.length) {
+    throw new MissingRecordError();
+  }
 }
 
 /** Lessons keep the name and price of a removed student. */
@@ -142,7 +193,9 @@ export async function loadLessons(): Promise<Lesson[]> {
   while (true) {
     const { data, error, count } = await supabase
       .from('lessons')
-      .select(LESSON_SELECT, { count: 'exact' })
+      // Every column instead of a list, so the site still works with a database whose
+      // schema.sql has not been run since the last columns were added.
+      .select('*', { count: 'exact' })
       .order('lesson_date', { ascending: true })
       .order('lesson_time', { ascending: true })
       // The id makes the order unambiguous, so no lesson is skipped or repeated between pages.
@@ -153,7 +206,7 @@ export async function loadLessons(): Promise<Lesson[]> {
       throw error;
     }
 
-    rows.push(...data);
+    rows.push(...(data as LessonRow[]));
     // The total decides when to stop because the server limit may be smaller than the page size.
     if (!data.length || rows.length >= (count ?? 0)) {
       return rows.map(rowToLesson);
@@ -161,29 +214,64 @@ export async function loadLessons(): Promise<Lesson[]> {
   }
 }
 
-/** Saves all lessons in one request, so a series is stored completely or not at all. */
-export async function saveLessons(lessonsToSave: Lesson[]): Promise<Lesson[]> {
-  const normalizedLessons = lessonsToSave.map(normalizeLesson);
+/** Adds all lessons in one request, so a series is stored completely or not at all. */
+export async function createLessons(newLessons: Lesson[]): Promise<void> {
+  const lessons = newLessons.map(normalizeLesson);
 
   if (!supabase) {
-    const ids = new Set(normalizedLessons.map((lesson) => lesson.id));
-    writeLocalLessons([
-      ...readLocalLessons().filter((lesson) => !ids.has(lesson.id)),
-      ...normalizedLessons,
-    ]);
-    return normalizedLessons;
+    writeLocalLessons([...readLocalLessons(), ...lessons]);
+    return;
   }
 
-  const { data, error } = await supabase
-    .from('lessons')
-    .upsert(normalizedLessons.map(lessonToRow), { onConflict: 'id' })
-    .select(LESSON_SELECT);
+  const { error } = await supabase.from('lessons').insert(omitUnusedColumns(lessons.map(lessonToRow)));
 
   if (error) {
     throw error;
   }
+}
 
-  return data.map(rowToLesson);
+/**
+ * Changes only the given fields, so an edit made on another device to the rest of the lesson stays.
+ * Lessons that are no longer stored are skipped; returns the ids of the ones that were changed.
+ * Different changes need separate requests, so a failure can leave a part of them written.
+ */
+export async function updateLessons(updates: LessonChanges[]): Promise<string[]> {
+  if (!supabase) {
+    const lessons = readLocalLessons();
+    writeLocalLessons(mergeLessonUpdates(lessons, updates));
+    const storedIds = new Set(lessons.map((lesson) => lesson.id));
+    return updates.map(({ id }) => id).filter((id) => storedIds.has(id));
+  }
+
+  const updatedIds: string[] = [];
+  for (const { row, ids } of groupByChange(updates)) {
+    const { data, error } = await supabase.from('lessons').update(row).in('id', ids).select('id');
+
+    if (error) {
+      throw updatedIds.length ? new PartlySavedError() : error;
+    }
+
+    updatedIds.push(...data.map(({ id }: { id: string }) => id));
+  }
+  return updatedIds;
+}
+
+/** Makes the stored schedule equal to the given one, completely or not at all. */
+export async function restoreSchedule({ lessons, students }: { lessons: Lesson[]; students: Student[] }) {
+  if (!supabase) {
+    writeLocalLessons(lessons);
+    writeLocalStudents(students);
+    return;
+  }
+
+  const { error } = await supabase.rpc('restore_schedule', {
+    p_lessons: lessons.map((lesson) => lessonToRow({ ...lesson, id: toDatabaseId(lesson.id) })),
+    p_students: students.map((student) => studentToRow({ ...student, id: toDatabaseId(student.id) })),
+  });
+
+  if (error) {
+    throw error;
+  }
 }
 
 export async function removeLesson(lessonId: string): Promise<void> {
@@ -271,17 +359,42 @@ function writeLocalStudents(students: Student[]) {
   localStorage.setItem(STUDENTS_STORAGE_KEY, JSON.stringify(sortStudents(students)));
 }
 
-function lessonToRow(lesson: Lesson) {
-  return {
-    id: lesson.id,
-    student: lesson.student,
-    subject: lesson.subject,
-    lesson_date: lesson.date,
-    lesson_time: lesson.time,
-    duration_minutes: lesson.durationMinutes,
-    base_price_kopecks: lesson.basePriceKopecks,
-    note: lesson.note,
-  };
+/** The columns of the given fields; the absent ones stay absent. */
+function lessonToRow(lesson: Partial<Lesson>): Row {
+  return Object.fromEntries(
+    Object.entries(LESSON_COLUMNS)
+      .filter(([field]) => field in lesson)
+      .map(([field, column]) => [column, lesson[field as keyof Lesson]]),
+  );
+}
+
+/** See `LATER_COLUMNS`. The rows of one request must have the same columns, so all of them are looked at. */
+function omitUnusedColumns(rows: Row[]) {
+  const unused = LATER_COLUMNS.filter((column) => !rows.some((row) => row[column]));
+  return rows.map((row) => Object.fromEntries(Object.entries(row).filter(([column]) => !unused.includes(column))));
+}
+
+/** One request can give many lessons the same values, but not different ones. */
+function groupByChange(updates: LessonChanges[]) {
+  const idsByChange = new Map<string, string[]>();
+  for (const { id, ...changes } of updates) {
+    const change = JSON.stringify(lessonToRow(changes));
+    idsByChange.set(change, [...(idsByChange.get(change) ?? []), id]);
+  }
+
+  return [...idsByChange].flatMap(([change, ids]) => {
+    const row = JSON.parse(change) as Row;
+    const requestCount = Math.ceil(ids.length / MAX_IDS_PER_REQUEST);
+    return Array.from({ length: requestCount }, (_, index) => ({
+      row,
+      ids: ids.slice(index * MAX_IDS_PER_REQUEST, (index + 1) * MAX_IDS_PER_REQUEST),
+    }));
+  });
+}
+
+/** Records of the local mode have short ids. Nothing refers to them, so the database can get new ones. */
+function toDatabaseId(id: string) {
+  return UUID_PATTERN.test(id) ? id : crypto.randomUUID();
 }
 
 function studentToRow(student: Student) {
@@ -305,12 +418,17 @@ function rowToLesson(row: LessonRow): Lesson {
     durationMinutes: row.duration_minutes as Lesson['durationMinutes'],
     basePriceKopecks: row.base_price_kopecks as number,
     note: row.note ?? '',
+    topic: row.topic as string,
+    homework: row.homework as string,
+    isHeld: row.is_held as boolean,
+    isPaid: row.is_paid as boolean,
   });
 }
 
 /**
  * Guards against stored values the types do not allow: an unknown duration becomes 60 minutes, and a
  * price that cannot be charged in whole kopecks becomes zero instead of being rounded to a guess.
+ * Lessons saved in the browser by earlier versions also lack the fields that were added later.
  */
 function normalizeLesson(lesson: Lesson): Lesson {
   const durationMinutes = lesson.durationMinutes === 90 ? 90 : 60;
@@ -325,6 +443,10 @@ function normalizeLesson(lesson: Lesson): Lesson {
     ...lesson,
     durationMinutes,
     basePriceKopecks: hasRepresentablePrice ? price : 0,
+    topic: lesson.topic ?? '',
+    homework: lesson.homework ?? '',
+    isHeld: lesson.isHeld ?? false,
+    isPaid: lesson.isPaid ?? false,
   };
 }
 

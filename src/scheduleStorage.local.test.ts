@@ -1,8 +1,18 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEmptyLesson } from './lessons';
 
 vi.mock('./supabaseClient', () => ({ supabase: null }));
 
-import { loadLessons, removeStudent, saveLessons } from './scheduleStorage';
+import {
+  createLessons,
+  loadLessons,
+  loadStudents,
+  MissingRecordError,
+  removeStudent,
+  restoreSchedule,
+  saveStudentPrice,
+  updateLessons,
+} from './scheduleStorage';
 import type { Lesson } from './types';
 
 const LESSONS_KEY = 'tutor-scheduler-lessons-v1';
@@ -97,60 +107,30 @@ it('keeps a zero fixed-price snapshot instead of replacing it with the current t
   ]);
 });
 
-it('keeps a different local lesson that shares the edited lesson slot', async () => {
-  vi.mocked(localStorage.getItem).mockImplementation((key: string) => {
-    if (key === LESSONS_KEY) {
-      return JSON.stringify([
-        { id: 'keep-me', student: 'Даша', subject: 'english', date: '2026-08-10', time: '15:30', durationMinutes: 60, basePriceKopecks: 10_000, note: '' },
-      ]);
-    }
-    return null;
+describe('changes in the local mode', () => {
+  const stored = { ...createEmptyLesson('2026-08-10', '15:30'), id: 'stored', student: 'Даша' };
+
+  beforeEach(async () => restoreSchedule({ lessons: [stored], students: await loadStudents() }));
+
+  it('adds a lesson next to the stored ones and replaces values the types do not allow', async () => {
+    await createLessons([
+      { ...stored, id: 'new', durationMinutes: 45, basePriceKopecks: Infinity } as unknown as Lesson,
+    ]);
+
+    await expect(loadLessons()).resolves.toEqual([stored, { ...stored, id: 'new' }]);
   });
 
-  await saveLessons([{
-    id: 'edited', student: 'Маша', subject: 'english', date: '2026-08-10', time: '15:30',
-    durationMinutes: 60, basePriceKopecks: 32_500, note: '',
-  }]);
+  it('changes only the given fields and does not bring back a deleted lesson', async () => {
+    await expect(updateLessons([{ id: 'stored', isHeld: true }, { id: 'deleted', isHeld: true }]))
+      .resolves.toEqual(['stored']);
+    await expect(loadLessons()).resolves.toEqual([{ ...stored, isHeld: true }]);
+  });
 
-  const persisted = JSON.parse(vi.mocked(localStorage.setItem).mock.calls[0][1]);
-  expect(persisted).toEqual(expect.arrayContaining([
-    expect.objectContaining({ id: 'keep-me' }),
-    expect.objectContaining({ id: 'edited' }),
-  ]));
-});
+  it('changes the price of a stored student only', async () => {
+    const [student] = await loadStudents();
+    await saveStudentPrice(student.id, 700);
 
-it('normalizes invalid runtime values before a single local save is returned and persisted', async () => {
-  const [saved] = await saveLessons([{
-    id: 'invalid-local', student: 'Маша', subject: 'english', date: '2026-08-10', time: '15:30',
-    durationMinutes: 45, basePriceKopecks: -10.5, note: '',
-  } as unknown as Lesson]);
-
-  expect(saved).toEqual(expect.objectContaining({ durationMinutes: 60, basePriceKopecks: 0 }));
-  expect(JSON.parse(localStorage.getItem(LESSONS_KEY) ?? '[]')).toEqual(expect.arrayContaining([
-    expect.objectContaining({ id: 'invalid-local', durationMinutes: 60, basePriceKopecks: 0 }),
-  ]));
-});
-
-it('fails closed instead of rounding a fractional price during a batch local save', async () => {
-  const saved = await saveLessons([{
-    id: 'invalid-local-batch', student: 'Маша', subject: 'english', date: '2026-08-10', time: '15:30',
-    durationMinutes: 120, basePriceKopecks: 32_500.6, note: '',
-  } as unknown as Lesson]);
-
-  expect(saved).toEqual([expect.objectContaining({ durationMinutes: 60, basePriceKopecks: 0 })]);
-  expect(JSON.parse(localStorage.getItem(LESSONS_KEY) ?? '[]')).toEqual(expect.arrayContaining([
-    expect.objectContaining({ id: 'invalid-local-batch', durationMinutes: 60, basePriceKopecks: 0 }),
-  ]));
-});
-
-it('converts an infinite runtime price to zero before a local save is returned and persisted', async () => {
-  const [saved] = await saveLessons([{
-    id: 'infinite-local', student: 'Маша', subject: 'english', date: '2026-08-10', time: '15:30',
-    durationMinutes: 60, basePriceKopecks: Infinity, note: '',
-  } as unknown as Lesson]);
-
-  expect(saved).toEqual(expect.objectContaining({ basePriceKopecks: 0 }));
-  expect(JSON.parse(localStorage.getItem(LESSONS_KEY) ?? '[]')).toEqual(expect.arrayContaining([
-    expect.objectContaining({ id: 'infinite-local', basePriceKopecks: 0 }),
-  ]));
+    expect((await loadStudents()).find(({ id }) => id === student.id)?.pricePerLesson).toBe(700);
+    await expect(saveStudentPrice('deleted', 700)).rejects.toThrow(MissingRecordError);
+  });
 });

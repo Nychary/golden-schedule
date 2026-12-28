@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs supabase/schema.sql twice on a temporary PostgreSQL and checks roles, policies and sample data.
+# Runs supabase/schema.sql twice on a temporary PostgreSQL and checks roles, policies, sample data and
+# restoring from a backup.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 
@@ -15,7 +16,7 @@ for _ in $(seq 60); do
 done
 
 run_sql() {
-  docker exec -i "$container" psql -U postgres -h 127.0.0.1 -X -q -At -v ON_ERROR_STOP=1 "$@"
+  docker exec -i "$container" psql -U postgres -h 127.0.0.1 -X -q -At -v ON_ERROR_STOP=1 -v VERBOSITY=terse "$@"
 }
 
 run_schema() {
@@ -98,11 +99,58 @@ esac
 run_sql -c "insert into public.schedule_shares (token, created_by) select '123e4567-e89b-42d3-a456-426614174000', id from auth.users where email = 'editor@example.com'"
 public_week="$(run_sql -c "set role anon" -c "select row_to_json(week) from public.get_public_schedule_week('123e4567-e89b-42d3-a456-426614174000', date_trunc('week', current_date)::date) as week")"
 case "$public_week" in
-  *price*|*note*|*'"id"'*) echo "FAILED: the public week shows private fields: $public_week"; exit 1 ;;
+  *price*|*note*|*held*|*paid*|*topic*|*homework*|*'"id"'*) echo "FAILED: the public week shows private fields: $public_week"; exit 1 ;;
   *student_label*) echo "ok: the public week shows no private fields" ;;
   *) echo "FAILED: the public week is empty: $public_week"; exit 1 ;;
 esac
 expect "a visitor cannot read lessons directly" 'ERROR:  permission denied for table lessons' \
   "$(run_sql -c "set role anon" -c "select count(*) from public.lessons" 2>&1 | tail -1 || true)"
+
+case "$(as_user editor@example.com "insert into public.students (first_name, subject, price_per_lesson) values ('x', 'english', -1);")" in
+  *students_price_per_lesson_check*) echo "ok: a negative price of a student is rejected" ;;
+  *) echo "FAILED: a negative price of a student is accepted"; exit 1 ;;
+esac
+
+# Restoring: two lessons swap their hours, which overlaps halfway through, one lesson and one student
+# return, and everything that is not in the copy goes away.
+run_sql <<'SQL'
+delete from public.lessons;
+insert into public.lessons (id, student, subject, lesson_date, lesson_time) values
+  ('00000000-0000-4000-8000-000000000001', 'Маша', 'english', '2030-01-07', '10:00'),
+  ('00000000-0000-4000-8000-000000000002', 'Миша', 'physics', '2030-01-07', '11:00'),
+  ('00000000-0000-4000-8000-000000000003', 'Лишний', 'physics', '2030-01-07', '12:00');
+SQL
+backup_lesson() {
+  printf '{"id":"00000000-0000-4000-8000-00000000000%s","student":"%s","subject":"english","lesson_date":"2030-01-07","lesson_time":"%s","duration_minutes":60,"base_price_kopecks":50000,"note":"","topic":"Времена","homework":"","is_held":true,"is_paid":false}' "$@"
+}
+students='[{"id":"00000000-0000-4000-8000-000000000011","first_name":"Соня","last_name":"","subject":"physics","price_per_lesson":500}]'
+restored="[$(backup_lesson 1 Маша 11:00),$(backup_lesson 2 Миша 10:00),$(backup_lesson 4 Соня 13:00)]"
+# Lessons of the times before the rules: they overlap, and one ends after 21:00.
+old_copy="[$(backup_lesson 1 Маша 20:30),$(backup_lesson 2 Миша 20:00)]"
+repeated_copy="[$(backup_lesson 1 Маша 11:00),$(backup_lesson 5 Миша 12:00),$(backup_lesson 5 Миша 13:00)]"
+stored_schedule="select string_agg(student || ' ' || to_char(lesson_time, 'HH24:MI') || ' ' || is_held, ', ' order by lesson_time)
+  || ' / ' || (select string_agg(first_name || ' ' || price_per_lesson, ', ') from public.students) from public.lessons;"
+
+expect "the editor restores the schedule from a copy" \
+  "Миша 10:00 true, Маша 11:00 true, Соня 13:00 true / Соня 500" \
+  "$(as_user editor@example.com "select public.restore_schedule('$students', '$restored'); $stored_schedule")"
+expect "a copy with lessons that break today's rules is restored" "Миша 20:00 true, Маша 20:30 true / Соня 500" \
+  "$(as_user editor@example.com "select public.restore_schedule('$students', '$old_copy'); $stored_schedule")"
+expect "the rules work again right after restoring" 'ERROR:  lesson_time_conflict' \
+  "$(as_user editor@example.com "select public.restore_schedule('$students', '$restored'); insert into public.lessons (student, subject, lesson_date, lesson_time) values ('x', 'english', '2030-01-07', '10:30');")"
+expect "the reader cannot restore" 'ERROR:  restore_forbidden' \
+  "$(as_user reader@example.com "select public.restore_schedule('$students', '$restored');")"
+expect "a visitor cannot restore" 'ERROR:  permission denied for function restore_schedule' \
+  "$(run_sql -c "set role anon" -c "select public.restore_schedule('$students', '$restored')" 2>&1 | tail -1 || true)"
+before="$(run_sql -c "$stored_schedule")"
+for copy in "$repeated_copy" null; do
+  run_sql >/dev/null 2>&1 <<SQL || true
+select set_config('request.jwt.claims', json_build_object('sub', id)::text, false)
+from auth.users where email = 'editor@example.com';
+set role authenticated;
+select public.restore_schedule('$students', '$copy');
+SQL
+  expect "a copy that cannot be restored changes nothing" "$before" "$(run_sql -c "$stored_schedule")"
+done
 
 echo "All database checks passed."

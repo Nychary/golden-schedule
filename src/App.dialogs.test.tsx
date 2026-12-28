@@ -3,12 +3,13 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEmptyLesson } from './lessons';
 import type { Lesson, Student } from './types';
 
 const storageMocks = vi.hoisted(() => ({
   loadLessons: vi.fn(),
   loadStudents: vi.fn(),
-  saveStudent: vi.fn(),
+  saveStudentPrice: vi.fn(),
 }));
 
 const accessMocks = vi.hoisted(() => ({
@@ -38,12 +39,10 @@ const maryam: Student = {
 };
 
 const todayLesson: Lesson = {
+  ...createEmptyLesson('2026-08-11', '09:00'),
   id: 'today',
   student: 'Марьям',
   subject: 'english',
-  date: '2026-08-11',
-  time: '09:00',
-  durationMinutes: 60,
   basePriceKopecks: 35_000,
   note: 'Повторить Past Simple',
 };
@@ -60,7 +59,7 @@ describe('application dialogs', () => {
     accessMocks.loadCurrentAccessLevel.mockReset().mockResolvedValue('editor');
     storageMocks.loadLessons.mockReset().mockResolvedValue([todayLesson]);
     storageMocks.loadStudents.mockReset().mockResolvedValue([maryam]);
-    storageMocks.saveStudent.mockReset().mockImplementation(async (student: Student) => student);
+    storageMocks.saveStudentPrice.mockReset().mockResolvedValue(undefined);
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -182,7 +181,7 @@ describe('application dialogs', () => {
     });
 
     expect(input.value).toBe('350');
-    expect(storageMocks.saveStudent).not.toHaveBeenCalled();
+    expect(storageMocks.saveStudentPrice).not.toHaveBeenCalled();
   });
 
   it('lets readonly users look without offering any change', async () => {

@@ -1,9 +1,9 @@
 import { type FormEvent, useState } from 'react';
-import { Save, Trash2 } from 'lucide-react';
+import { CalendarSearch, Save, Trash2 } from 'lucide-react';
 import { formatLongDate, isValidIsoDate } from './calendarDates';
 import { composeTime, getHourPart, getMinutePart } from './clockTime';
 import { getStudentBasePriceKopecks } from './lessonPriceSync';
-import type { LessonRepeatMode } from './lessons';
+import { getChangedFields, type LessonRepeatMode } from './lessons';
 import { ModalDialog, ModalHeader } from './ModalDialog';
 import { HOUR_ROWS } from './scheduleGrid';
 import { SegmentedControl } from './SegmentedControl';
@@ -30,11 +30,13 @@ export type LessonEditorProps = {
   students: Student[];
   isSaving: boolean;
   /** Returns why the draft cannot be saved, or `null` once saving has started. */
-  onSave: (draft: DraftLesson, repeatMode: LessonRepeatMode) => string | null;
+  onSave: (draft: DraftLesson, repeatMode: LessonRepeatMode, original: DraftLesson) => string | null;
   onDelete: (lessonId: string) => void;
   /** Returns `false` when the user declines the confirmation. */
   onDeleteSeries: (lessonId: string) => boolean;
   onManageStudents: () => void;
+  /** Closes the form and lets the user pick a new time in the schedule itself. */
+  onPickTime: (lessonId: string) => void;
   onClose: () => void;
 };
 
@@ -46,6 +48,7 @@ export function LessonEditor({
   onDelete,
   onDeleteSeries,
   onManageStudents,
+  onPickTime,
   onClose,
 }: LessonEditorProps) {
   const [draft, setDraft] = useState(initialDraft);
@@ -54,6 +57,7 @@ export function LessonEditor({
   const { id: lessonId } = draft;
   const title = lessonId ? 'Редактировать урок' : 'Новый урок';
   const studentNames = getStudentNames(students, draft);
+  const isEdited = Object.keys(getChangedFields(initialDraft, draft)).length > 0;
 
   function updateDraft(changes: Partial<DraftLesson>) {
     setDraft((currentDraft) => ({ ...currentDraft, ...changes }));
@@ -68,7 +72,7 @@ export function LessonEditor({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const problem = onSave(draft, repeatMode);
+    const problem = onSave(draft, repeatMode, initialDraft);
     setError(problem);
     if (!problem) {
       onClose();
@@ -137,6 +141,37 @@ export function LessonEditor({
             />
           </label>
           <TimeFields time={draft.time} onChange={(time) => updateDraft({ time })} />
+        </div>
+        {lessonId && (
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => onPickTime(lessonId)}
+            disabled={isSaving || isEdited}
+            title={isEdited ? 'Сначала сохрани изменения' : 'Закрыть окно и нажать на свободное время'}
+          >
+            <CalendarSearch size={17} />
+            Выбрать время в расписании
+          </button>
+        )}
+
+        <label>
+          Тема урока
+          <input value={draft.topic} onChange={(event) => updateDraft({ topic: event.target.value })} />
+        </label>
+        <label>
+          Домашнее задание
+          <textarea value={draft.homework} onChange={(event) => updateDraft({ homework: event.target.value })} rows={2} />
+        </label>
+        <div className="mark-fields">
+          <label>
+            <input type="checkbox" checked={draft.isHeld} onChange={(event) => updateDraft({ isHeld: event.target.checked })} />
+            Проведён
+          </label>
+          <label>
+            <input type="checkbox" checked={draft.isPaid} onChange={(event) => updateDraft({ isPaid: event.target.checked })} />
+            Оплачен
+          </label>
         </div>
 
         <label>

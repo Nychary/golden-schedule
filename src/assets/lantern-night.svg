@@ -1,0 +1,18 @@
+<svg viewBox="0 0 1360 380" preserveAspectRatio="xMidYMin slice" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1360" height="300" fill="#2a1a4a"/>
+  <path d="M0 250c80-10 120-70 180-72 50 0 70 50 130 54 90 4 130-60 200-60 60 0 90 50 160 54 90 4 140-90 210-92 60 0 84 74 150 78 80 4 110-50 170-52 60 0 90 40 160 44v80H0Z" fill="#38245f"/>
+  <rect y="262" width="1360" height="70" fill="#1b1033"/>
+  <g transform="translate(60 0)">
+    <path d="M700 60h44c10 0 12 8 12 18l-6 44h-56l-6-44c0-10 2-18 12-18Z" fill="#f59aa9"/>
+    <path d="M704 122h36l-4 10h-28ZM708 76h28v30h-28Z" fill="#ffd27a"/>
+  </g>
+  <g transform="translate(70 -66)">
+    <path d="M838 128h30c7 0 9 6 9 13l-4 30h-40l-4-30c0-7 2-13 9-13Z" fill="#f59aa9"/>
+    <path d="M841 171h24l-3 7h-18ZM843 139h20v20h-20Z" fill="#ffd27a"/>
+  </g>
+  <g transform="translate(78 -78)">
+    <path d="M612 158h24c6 0 7 5 7 10l-3 24h-32l-3-24c0-5 1-10 7-10Z" fill="#f59aa9"/>
+    <path d="M614 192h20l-3 6h-14ZM616 166h16v16h-16Z" fill="#ffd27a"/>
+  </g>
+  <path d="M0 316c200-14 420-14 680 0s480 14 680 0v64H0Z" fill="#150c29"/>
+</svg>

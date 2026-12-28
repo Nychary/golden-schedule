@@ -3,6 +3,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEmptyLesson } from './lessons';
 import type { Lesson, Student } from './types';
 
 const clientMock = vi.hoisted(() => ({
@@ -18,7 +19,8 @@ const clientMock = vi.hoisted(() => ({
 const storageMocks = vi.hoisted(() => ({
   loadLessons: vi.fn(),
   loadStudents: vi.fn(),
-  saveStudent: vi.fn(),
+  createStudent: vi.fn(),
+  saveStudentPrice: vi.fn(),
 }));
 
 const accessMocks = vi.hoisted(() => ({
@@ -35,7 +37,8 @@ vi.mock('./scheduleStorage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./scheduleStorage')>()),
   loadLessons: storageMocks.loadLessons,
   loadStudents: storageMocks.loadStudents,
-  saveStudent: storageMocks.saveStudent,
+  createStudent: storageMocks.createStudent,
+  saveStudentPrice: storageMocks.saveStudentPrice,
 }));
 
 vi.mock('./accessControl', async (importOriginal) => ({
@@ -54,14 +57,11 @@ const maryam: Student = {
 };
 
 const todayLesson: Lesson = {
+  ...createEmptyLesson('2026-08-11', '09:00'),
   id: 'today',
   student: 'Maryam K.',
   subject: 'english',
-  date: '2026-08-11',
-  time: '09:00',
-  durationMinutes: 60,
   basePriceKopecks: 35_000,
-  note: '',
 };
 
 describe('session and failure handling', () => {
@@ -84,7 +84,8 @@ describe('session and failure handling', () => {
     accessMocks.loadCurrentAccessLevel.mockReset().mockResolvedValue('editor');
     storageMocks.loadLessons.mockReset().mockResolvedValue([todayLesson]);
     storageMocks.loadStudents.mockReset().mockResolvedValue([maryam]);
-    storageMocks.saveStudent.mockReset().mockImplementation(async (saved: Student) => saved);
+    storageMocks.createStudent.mockReset().mockResolvedValue(undefined);
+    storageMocks.saveStudentPrice.mockReset().mockResolvedValue(undefined);
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -203,13 +204,13 @@ describe('session and failure handling', () => {
   });
 
   it('returns to the saved price when saving a new student price fails', async () => {
-    storageMocks.saveStudent.mockRejectedValue(new Error('offline'));
+    storageMocks.saveStudentPrice.mockRejectedValue(new Error('offline'));
     await renderApp();
     await click('[title="Адепты"]');
 
     await typePrice('500', { blur: true });
 
-    expect(storageMocks.saveStudent).toHaveBeenCalledWith(expect.objectContaining({ pricePerLesson: 500 }));
+    expect(storageMocks.saveStudentPrice).toHaveBeenCalledWith(maryam.id, 500);
     expect(container.querySelector('.status-message')?.textContent).toContain('Не удалось сохранить цену адепта');
     expect(document.body.querySelector<HTMLInputElement>('.student-lists .student-price-field input')?.value).toBe('350');
   });
@@ -222,7 +223,7 @@ describe('session and failure handling', () => {
     await typePrice('400', { blur: false });
     await typePrice('350', { blur: true });
 
-    expect(storageMocks.saveStudent).not.toHaveBeenCalled();
+    expect(storageMocks.saveStudentPrice).not.toHaveBeenCalled();
   });
 
   it('saves a typed student price when the dialog is closed by clicking outside it', async () => {
@@ -237,12 +238,12 @@ describe('session and failure handling', () => {
     });
 
     expect(document.body.querySelector('.student-modal')).toBeNull();
-    expect(storageMocks.saveStudent).toHaveBeenCalledWith(expect.objectContaining({ pricePerLesson: 500 }));
+    expect(storageMocks.saveStudentPrice).toHaveBeenCalledWith(maryam.id, 500);
   });
 
   it('keeps a name typed while the previous student is being saved', async () => {
     let finishSaving = () => {};
-    storageMocks.saveStudent.mockImplementation((saved: Student) => new Promise((resolve) => {
+    storageMocks.createStudent.mockImplementation((saved: Student) => new Promise((resolve) => {
       finishSaving = () => resolve(saved);
     }));
     await renderApp();
@@ -276,7 +277,7 @@ describe('session and failure handling', () => {
   });
 
   it('keeps the new student form filled when saving the student fails', async () => {
-    storageMocks.saveStudent.mockRejectedValue(new Error('offline'));
+    storageMocks.createStudent.mockRejectedValue(new Error('offline'));
     await renderApp();
     await click('[title="Адепты"]');
     await fillStudentForm('Nora', 'S.');
@@ -327,7 +328,7 @@ describe('session and failure handling', () => {
     await fillStudentForm('maryam', 'k.');
     await submitStudentForm();
 
-    expect(storageMocks.saveStudent).not.toHaveBeenCalled();
+    expect(storageMocks.createStudent).not.toHaveBeenCalled();
     expect(document.body.querySelector('.student-modal')?.textContent).toContain('Такой адепт уже есть');
   });
 

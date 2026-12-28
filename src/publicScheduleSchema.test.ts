@@ -95,7 +95,7 @@ describe('public schedule SQL contract', () => {
   });
 
   it('seeds students only into an empty table so a rerun cannot restore deleted ones', () => {
-    const seed = schema.match(/insert into public\.students[\s\S]*?;/)?.[0] ?? '';
+    const seed = schema.match(/insert into public\.students \(first_name[\s\S]*?;/)?.[0] ?? '';
 
     expect(seed).toMatch(/where not exists \(select 1 from public\.students\)/);
   });

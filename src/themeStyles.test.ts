@@ -5,6 +5,26 @@ import { describe, expect, it } from 'vitest';
 const styles = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
 const lightBlock = styles.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
 const darkBlock = styles.match(/:root\[data-theme=['"]dark['"]\]\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
+const extraThemes = readFileSync(resolve(process.cwd(), 'src/themes.css'), 'utf8');
+
+/** Variables of every rule for the theme, including the rules it shares with another one. */
+function readTokens(css: string, theme: string) {
+  const rules = [...css.matchAll(/^:root(?::is\()?(\[[^{]*)\{([\s\S]*?)\n\}/gm)];
+  const declarations = rules.filter(([, selector]) => selector.includes(`'${theme}'`)).map(([, , body]) => body).join('\n');
+  return new Map([...declarations.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name, value]));
+}
+
+/** WCAG contrast of two `#rrggbb` colors. */
+function getContrast(first: string, second: string) {
+  const [darker, lighter] = [first, second].map((color) => {
+    const [red, green, blue] = [1, 3, 5].map((start) => {
+      const channel = parseInt(color.slice(start, start + 2), 16) / 255;
+      return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  }).sort((one, other) => one - other);
+  return (lighter + 0.05) / (darker + 0.05);
+}
 
 describe('theme stylesheet contract', () => {
   it('uses the approved softer role-based dark palette without changing light anchors', () => {
@@ -40,6 +60,51 @@ describe('theme stylesheet contract', () => {
     }
 
     expect(styles).toMatch(/:root\[data-theme=['"]dark['"]\]\s*\{/);
+  });
+
+  it.each(['jade', 'lanterns'])('defines every color of the dark theme for %s', (theme) => {
+    const tokens = readTokens(extraThemes, theme);
+    const missingTokens = [...readTokens(styles, 'dark').keys()].filter((name) => !tokens.has(name));
+
+    expect(missingTokens).toEqual([]);
+    expect([...tokens.keys()].sort()).toEqual([...readTokens(extraThemes, 'jade').keys()].sort());
+  });
+
+  it.each(['jade', 'lanterns'])('keeps the text of %s readable', (theme) => {
+    const tokens = readTokens(extraThemes, theme);
+    for (const [text, background] of [
+      ['--text-primary', '--surface-panel'],
+      ['--text-secondary', '--surface-panel'],
+      ['--text-muted', '--surface-panel'],
+      ['--text-accent', '--surface-panel'],
+      ['--danger-text', '--surface-panel'],
+      ['--link-text', '--surface-panel-strong'],
+      ['--text-heading', '--surface-control'],
+      ['--text-on-accent', '--accent-background'],
+      ['--segmented-label', '--surface-segmented'],
+      ['--calendar-time-text', '--calendar-background'],
+      ['--calendar-time-heading', '--calendar-header'],
+      ['--calendar-day-text', '--calendar-header'],
+      ['--calendar-day-date', '--calendar-header'],
+      ['--lesson-card-text', '--lesson-english-background'],
+      ['--lesson-card-secondary', '--lesson-english-background'],
+      ['--lesson-english-label', '--lesson-english-background'],
+      ['--lesson-card-text', '--lesson-physics-background'],
+      ['--lesson-card-secondary', '--lesson-physics-background'],
+      ['--lesson-card-label', '--lesson-physics-background'],
+      ['--lesson-card-price', '--lesson-physics-background'],
+      ['--status-text', '--status-background'],
+      ['--storage-online-text', '--storage-online-background'],
+      ['--scene-text', '--page-background'],
+      ['--scene-accent', '--page-background'],
+    ]) {
+      const contrast = getContrast(tokens.get(text) ?? '', tokens.get(background) ?? '');
+      expect(contrast, `${text} on ${background}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('keeps the landscape under the content, so it cannot cover the login form', () => {
+    expect(extraThemes).toMatch(/body::before\s*\{\s*position:\s*absolute;[^}]*z-index:\s*-1;/);
   });
 
   it('routes critical components through semantic variables', () => {

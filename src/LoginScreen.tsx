@@ -3,7 +3,6 @@ import { KeyRound } from 'lucide-react';
 import { BrandName } from './BrandName';
 import { CHARACTER_ARTWORK } from './characterArtwork';
 import type { Theme } from './theme';
-import { ThemeToggle } from './ThemeToggle';
 
 /** Shown until the stored session has been read, so the login form does not flash for signed-in users. */
 export function SessionCheckScreen() {
@@ -21,12 +20,11 @@ export function SessionCheckScreen() {
 
 export type LoginScreenProps = {
   theme: Theme;
-  onToggleTheme: () => void;
   /** Resolves to the text of the problem, or to `null` after a successful login. */
   onLogIn: (email: string, password: string) => Promise<string | null>;
 };
 
-export function LoginScreen({ theme, onToggleTheme, onLogIn }: LoginScreenProps) {
+export function LoginScreen({ theme, onLogIn }: LoginScreenProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +44,6 @@ export function LoginScreen({ theme, onToggleTheme, onLogIn }: LoginScreenProps)
 
   return (
     <main className="app-shell login-shell">
-      <ThemeToggle theme={theme} onToggle={onToggleTheme} className="login-theme-toggle" />
       <section className="login-card" aria-label="Вход в расписание">
         <div className="login-copy">
           <BrandName />

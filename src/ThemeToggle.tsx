@@ -1,20 +1,19 @@
 import { Moon, Sun } from 'lucide-react';
-import type { Theme } from './theme';
+import { isDarkTheme, type Theme } from './theme';
 
 export type ThemeToggleProps = {
   theme: Theme;
   onToggle: () => void;
-  className?: string;
 };
 
-export function ThemeToggle({ theme, onToggle, className }: ThemeToggleProps): JSX.Element {
-  const isDark = theme === 'dark';
+export function ThemeToggle({ theme, onToggle }: ThemeToggleProps): JSX.Element {
+  const isDark = isDarkTheme(theme);
   const label = isDark ? 'Включить светлую тему' : 'Включить тёмную тему';
 
   return (
     <button
       type="button"
-      className={['icon-button', 'theme-toggle', className].filter(Boolean).join(' ')}
+      className="icon-button theme-toggle"
       onClick={onToggle}
       title={label}
       aria-label={label}

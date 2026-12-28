@@ -9,6 +9,10 @@ create table if not exists public.lessons (
   duration_minutes smallint not null default 60,
   base_price_kopecks integer not null default 0,
   note text not null default '',
+  topic text not null default '',
+  homework text not null default '',
+  is_held boolean not null default false,
+  is_paid boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -76,6 +80,12 @@ end;
 $$;
 
 alter table public.lessons
+add column if not exists topic text not null default '',
+add column if not exists homework text not null default '',
+add column if not exists is_held boolean not null default false,
+add column if not exists is_paid boolean not null default false;
+
+alter table public.lessons
 drop constraint if exists lessons_duration_minutes_check;
 
 alter table public.lessons
@@ -96,6 +106,18 @@ check (
   base_price_kopecks >= 0
   and (base_price_kopecks::bigint * duration_minutes::bigint) % 60::bigint = 0
 );
+
+alter table public.students
+drop constraint if exists students_price_per_lesson_check;
+
+-- The site has always shown and charged a negative price as zero.
+update public.students
+set price_per_lesson = 0
+where price_per_lesson < 0;
+
+alter table public.students
+add constraint students_price_per_lesson_check
+check (price_per_lesson >= 0);
 
 -- The calendar, the public week and the check for overlapping lessons all look lessons up by date.
 create index if not exists lessons_date_time
@@ -286,6 +308,79 @@ begin
 end;
 $$;
 
+-- Makes the stored schedule equal to a copy in one transaction, so a failure changes nothing. Rows that
+-- differ are deleted and added again instead of being updated: lessons that exchange their hours would
+-- overlap halfway through. Row level security applies, because the function runs with the caller's rights.
+create or replace function public.restore_schedule(p_students jsonb, p_lessons jsonb)
+returns void
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $$
+begin
+  if public.current_user_access_level() <> 'editor' then
+    raise exception using errcode = '42501', message = 'restore_forbidden';
+  end if;
+
+  -- Without this a missing list would mean "delete everything".
+  if jsonb_typeof(p_students) is distinct from 'array' or jsonb_typeof(p_lessons) is distinct from 'array' then
+    raise exception using errcode = '22023', message = 'restore_invalid_copy';
+  end if;
+
+  -- The same key as in validate_lesson_interval: nobody adds a lesson while the old ones are replaced.
+  perform pg_advisory_xact_lock(hashtextextended('public.lessons.interval_validation', 0));
+  -- A copy comes back as it was. Lessons saved before the rules of validate_lesson_interval existed
+  -- must not make it useless. The setting lasts until the end of the transaction at most.
+  perform set_config('golden_schedule.is_restoring', 'on', true);
+
+  delete from public.lessons as stored
+  where not exists (
+    select 1
+    from jsonb_to_recordset(p_lessons) as kept (
+      id uuid, student text, subject text, lesson_date date, lesson_time time, duration_minutes smallint,
+      base_price_kopecks integer, note text, topic text, homework text, is_held boolean, is_paid boolean
+    )
+    where kept.id = stored.id
+      and (kept.student, kept.subject, kept.lesson_date, kept.lesson_time, kept.duration_minutes,
+        kept.base_price_kopecks, kept.note, kept.topic, kept.homework, kept.is_held, kept.is_paid)
+      = (stored.student, stored.subject, stored.lesson_date, stored.lesson_time, stored.duration_minutes,
+        stored.base_price_kopecks, stored.note, stored.topic, stored.homework, stored.is_held, stored.is_paid)
+  );
+
+  insert into public.lessons (
+    id, student, subject, lesson_date, lesson_time, duration_minutes,
+    base_price_kopecks, note, topic, homework, is_held, is_paid
+  )
+  select
+    id, student, subject, lesson_date, lesson_time, duration_minutes,
+    base_price_kopecks, note, topic, homework, is_held, is_paid
+  from jsonb_to_recordset(p_lessons) as restored (
+    id uuid, student text, subject text, lesson_date date, lesson_time time, duration_minutes smallint,
+    base_price_kopecks integer, note text, topic text, homework text, is_held boolean, is_paid boolean
+  )
+  where not exists (select 1 from public.lessons as stored where stored.id = restored.id);
+  perform set_config('golden_schedule.is_restoring', 'off', true);
+
+  delete from public.students as stored
+  where not exists (
+    select 1
+    from jsonb_to_recordset(p_students) as kept (
+      id uuid, first_name text, last_name text, subject text, price_per_lesson integer
+    )
+    where kept.id = stored.id
+      and (kept.first_name, kept.last_name, kept.subject, kept.price_per_lesson)
+      = (stored.first_name, stored.last_name, stored.subject, stored.price_per_lesson)
+  );
+
+  insert into public.students (id, first_name, last_name, subject, price_per_lesson)
+  select id, first_name, last_name, subject, price_per_lesson
+  from jsonb_to_recordset(p_students) as restored (
+    id uuid, first_name text, last_name text, subject text, price_per_lesson integer
+  )
+  where not exists (select 1 from public.students as stored where stored.id = restored.id);
+end;
+$$;
+
 -- Sample students for a new project. They are added only to an empty table, so running the script again
 -- does not bring back a deleted student while at least one other is left.
 insert into public.students (first_name, last_name, subject)
@@ -321,6 +416,10 @@ declare
   lesson_start timestamp;
   lesson_end timestamp;
 begin
+  if current_setting('golden_schedule.is_restoring', true) = 'on' then
+    return new;
+  end if;
+
   -- A single key gives every row in concurrent multi-row writes the same lock order.
   perform pg_advisory_xact_lock(
     hashtextextended('public.lessons.interval_validation', 0)
@@ -475,7 +574,10 @@ grant execute on function public.current_user_access_level() to authenticated;
 revoke execute on function public.get_or_create_public_schedule_share() from public;
 revoke execute on function public.rotate_public_schedule_share() from public;
 revoke execute on function public.get_public_schedule_week(uuid, date) from public;
+revoke execute on function public.restore_schedule(jsonb, jsonb) from public;
+revoke execute on function public.restore_schedule(jsonb, jsonb) from anon;
 
 grant execute on function public.get_or_create_public_schedule_share() to authenticated;
 grant execute on function public.rotate_public_schedule_share() to authenticated;
+grant execute on function public.restore_schedule(jsonb, jsonb) to authenticated;
 grant execute on function public.get_public_schedule_week(uuid, date) to anon, authenticated;

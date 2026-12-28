@@ -12,7 +12,8 @@ export function LessonSummary({ lesson, studentName }: LessonSummaryProps) {
   return (
     <>
       <span>
-        {SUBJECT_LABELS[lesson.subject]} ·{' '}
+        {/* The no-break space keeps the dot from starting a line of its own in a narrow card. */}
+        {SUBJECT_LABELS[lesson.subject]}&nbsp;·{' '}
         <span className="lesson-time">{lesson.time}–{getLessonEndTime(lesson)}</span>
       </span>
       <strong>{studentName}</strong>

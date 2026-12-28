@@ -1,5 +1,5 @@
 import { addWeeks, isSameWeekday } from './calendarDates';
-import type { DraftLesson, Lesson } from './types';
+import type { DraftLesson, Lesson, LessonChanges } from './types';
 
 export type LessonRepeatMode = 'single' | 'weekly';
 
@@ -15,22 +15,45 @@ export function createEmptyLesson(date: string, time: string): DraftLesson {
     durationMinutes: 60,
     basePriceKopecks: 0,
     note: '',
+    topic: '',
+    homework: '',
+    isHeld: false,
+    isPaid: false,
   };
 }
 
-/** Builds the lessons to store. Only a new lesson can become a series; editing always changes one lesson. */
+/** What belongs to one lesson and not to the whole series. */
+const UNTOUCHED_LESSON = { topic: '', homework: '', isHeld: false, isPaid: false };
+
+/** Removes spaces around the typed texts. */
+export function trimDraft<Draft extends DraftLesson>(draft: Draft): Draft {
+  return {
+    ...draft,
+    student: draft.student.trim(),
+    note: draft.note.trim(),
+    topic: draft.topic.trim(),
+    homework: draft.homework.trim(),
+  };
+}
+
+/** Builds new lessons: one, or a weekly series. */
 export function createLessonsFromDraft(draft: DraftLesson, repeatMode: LessonRepeatMode): Lesson[] {
-  const lesson = { ...draft, student: draft.student.trim(), note: draft.note.trim() };
+  const lesson = trimDraft(draft);
 
-  if (draft.id || repeatMode === 'single') {
-    return [{ ...lesson, id: draft.id ?? crypto.randomUUID() }];
-  }
-
-  return Array.from({ length: WEEKLY_SERIES_LENGTH }, (_, index) => ({
+  return Array.from({ length: repeatMode === 'weekly' ? WEEKLY_SERIES_LENGTH : 1 }, (_, index) => ({
     ...lesson,
+    ...(index > 0 && UNTOUCHED_LESSON),
     id: crypto.randomUUID(),
     date: addWeeks(draft.date, index),
   }));
+}
+
+/** The fields that differ between two versions of a lesson. */
+export function getChangedFields(before: DraftLesson, after: DraftLesson): Partial<Lesson> {
+  const fields = Object.keys(after) as Array<keyof Lesson>;
+  return Object.fromEntries(
+    fields.filter((field) => after[field] !== before[field]).map((field) => [field, after[field]]),
+  );
 }
 
 export function sortLessons(lessons: Lesson[]) {
@@ -40,9 +63,12 @@ export function sortLessons(lessons: Lesson[]) {
 }
 
 /** Applies updates to lessons that are still present; an update never brings a deleted lesson back. */
-export function mergeLessonUpdates(currentLessons: Lesson[], updates: Lesson[]) {
-  const updatesById = new Map(updates.map((lesson) => [lesson.id, lesson]));
-  return sortLessons(currentLessons.map((lesson) => updatesById.get(lesson.id) ?? lesson));
+export function mergeLessonUpdates(currentLessons: Lesson[], updates: LessonChanges[]) {
+  const updatesById = new Map(updates.map((changes) => [changes.id, changes]));
+  return sortLessons(currentLessons.map((lesson) => {
+    const changes = updatesById.get(lesson.id);
+    return changes ? { ...lesson, ...changes } : lesson;
+  }));
 }
 
 /**

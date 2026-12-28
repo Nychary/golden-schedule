@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createEmptyLesson } from './lessons';
 import type { Lesson } from './types';
 import {
   doLessonsOverlap,
@@ -11,14 +12,12 @@ import {
 
 function lesson(overrides: Partial<Lesson> = {}): Lesson {
   return {
+    ...createEmptyLesson('2026-08-10', '15:30'),
     id: 'lesson-1',
     student: 'Маша',
     subject: 'english',
-    date: '2026-08-10',
-    time: '15:30',
     durationMinutes: 90,
     basePriceKopecks: 32_500,
-    note: '',
     ...overrides,
   };
 }

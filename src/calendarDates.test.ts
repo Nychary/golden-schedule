@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   addDays,
+  addMonths,
   addWeeks,
+  countDays,
   formatDayMonth,
   formatLongDate,
   formatWeekday,
@@ -33,6 +35,20 @@ describe('calendar dates', () => {
       expect(formatLongDate('2026-08-10')).toContain('10 августа 2026');
     },
   );
+
+  it('goes to the first day of another month', () => {
+    // A month later than the 31st there may be no such day.
+    expect(addMonths('2026-01-31', 1)).toBe('2026-02-01');
+    expect(addMonths('2026-12-05', 1)).toBe('2027-01-01');
+    expect(addMonths('2026-01-05', -1)).toBe('2025-12-01');
+  });
+
+  it('counts days across daylight saving changes', () => {
+    process.env.TZ = 'America/New_York';
+
+    expect(countDays('2026-03-01', '2026-03-31')).toBe(30);
+    expect(countDays('2026-11-30', '2026-10-31')).toBe(-30);
+  });
 
   it('steps over month ends, leap days and daylight saving changes', () => {
     process.env.TZ = 'America/New_York';

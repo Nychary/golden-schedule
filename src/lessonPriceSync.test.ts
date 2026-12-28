@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   collectFutureLessonPriceUpdates,
   getStudentBasePriceKopecks,
-  isLessonUpcoming,
   synchronizeUpcomingLessonPrice,
 } from './lessonPriceSync';
+import { createEmptyLesson } from './lessons';
 import type { Lesson, Student } from './types';
 
 const maryam: Student = {
@@ -17,14 +17,11 @@ const maryam: Student = {
 
 function lesson(overrides: Partial<Lesson> = {}): Lesson {
   return {
+    ...createEmptyLesson('2026-08-11', '12:00'),
     id: 'lesson-1',
     student: 'Марьям',
     subject: 'english',
-    date: '2026-08-11',
-    time: '12:00',
-    durationMinutes: 60,
     basePriceKopecks: 32_500,
-    note: '',
     ...overrides,
   };
 }
@@ -33,9 +30,11 @@ describe('future lesson price synchronization', () => {
   const now = new Date(2026, 7, 11, 12, 0, 30);
 
   it('treats the current minute and earlier starts as historical', () => {
-    expect(isLessonUpcoming(lesson({ time: '11:59' }), now)).toBe(false);
-    expect(isLessonUpcoming(lesson({ time: '12:00' }), now)).toBe(false);
-    expect(isLessonUpcoming(lesson({ time: '12:01' }), now)).toBe(true);
+    const maryamLesson = (time: string) => synchronizeUpcomingLessonPrice(lesson({ time }), [maryam], now);
+
+    expect(maryamLesson('11:59').basePriceKopecks).toBe(32_500);
+    expect(maryamLesson('12:00').basePriceKopecks).toBe(32_500);
+    expect(maryamLesson('12:01').basePriceKopecks).toBe(35_000);
   });
 
   it('resolves a matched student price in kopecks', () => {
@@ -66,10 +65,15 @@ describe('future lesson price synchronization', () => {
     ];
 
     expect(collectFutureLessonPriceUpdates(lessons, [maryam], now)).toEqual([
-      expect.objectContaining({ id: 'stale', basePriceKopecks: 35_000 }),
-      expect.objectContaining({ id: 'zero', basePriceKopecks: 35_000 }),
+      { id: 'stale', basePriceKopecks: 35_000 },
+      { id: 'zero', basePriceKopecks: 35_000 },
     ]);
     expect(synchronizeUpcomingLessonPrice(lessons[0], [maryam], now)).toBe(lessons[0]);
+  });
+
+  it('keeps the price of a lesson that is already paid', () => {
+    const paid = lesson({ time: '13:00', isPaid: true });
+    expect(collectFutureLessonPriceUpdates([paid], [maryam], now)).toEqual([]);
   });
 
   it('preserves a future lesson when no student matches', () => {

@@ -3,7 +3,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Lesson, Student } from './types';
+import { createEmptyLesson, mergeLessonUpdates } from './lessons';
+import type { Lesson, LessonChanges, Student } from './types';
 
 const authMocks = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -14,8 +15,10 @@ const authMocks = vi.hoisted(() => ({
 const storageMocks = vi.hoisted(() => ({
   loadLessons: vi.fn(),
   loadStudents: vi.fn(),
-  saveLessons: vi.fn(),
-  saveStudent: vi.fn(),
+  createLessons: vi.fn(),
+  createStudent: vi.fn(),
+  updateLessons: vi.fn(),
+  saveStudentPrice: vi.fn(),
   removeLesson: vi.fn(),
 }));
 
@@ -46,8 +49,14 @@ vi.mock('./scheduleStorage', async (importOriginal) => {
     ...actual,
     loadLessons: storageMocks.loadLessons,
     loadStudents: storageMocks.loadStudents,
-    saveLessons: storageMocks.saveLessons,
-    saveStudent: storageMocks.saveStudent,
+    createLessons: storageMocks.createLessons,
+    createStudent: storageMocks.createStudent,
+    updateLessons: storageMocks.updateLessons,
+    // The tests answer with the changed student, so the mock gets the whole record.
+    saveStudentPrice: (studentId: string, pricePerLesson: number) => storageMocks.saveStudentPrice({
+      ...[maryam, nora].find(({ id }) => id === studentId),
+      pricePerLesson,
+    }),
     removeLesson: storageMocks.removeLesson,
   };
 });
@@ -86,14 +95,11 @@ const nora: Student = {
 
 function lesson(overrides: Partial<Lesson>): Lesson {
   return {
+    ...createEmptyLesson('2026-08-11', '13:00'),
     id: 'lesson',
     student: 'Maryam K.',
     subject: 'english',
-    date: '2026-08-11',
-    time: '13:00',
-    durationMinutes: 60,
     basePriceKopecks: 35_000,
-    note: '',
     ...overrides,
   };
 }
@@ -210,8 +216,10 @@ describe('future lesson price synchronization', () => {
       lesson({ id: 'stale', time: '13:00', basePriceKopecks: 32_500 }),
       lesson({ id: 'zero', time: '14:00', basePriceKopecks: 0 }),
     ]);
-    storageMocks.saveLessons.mockReset().mockImplementation(async (saved: Lesson[]) => saved);
-    storageMocks.saveStudent.mockReset();
+    storageMocks.updateLessons.mockReset().mockImplementation(async (saved: Lesson[]) => saved);
+    storageMocks.saveStudentPrice.mockReset();
+    storageMocks.createLessons.mockReset().mockResolvedValue(undefined);
+    storageMocks.createStudent.mockReset().mockResolvedValue(undefined);
     storageMocks.removeLesson.mockReset().mockResolvedValue(undefined);
     container = document.createElement('div');
     document.body.append(container);
@@ -229,9 +237,9 @@ describe('future lesson price synchronization', () => {
     await renderApp();
 
     await vi.waitFor(() => {
-      expect(storageMocks.saveLessons).toHaveBeenCalledTimes(1);
+      expect(storageMocks.updateLessons).toHaveBeenCalledTimes(1);
     });
-    expect(storageMocks.saveLessons).toHaveBeenCalledWith([
+    expect(storageMocks.updateLessons).toHaveBeenCalledWith([
       expect.objectContaining({ id: 'stale', basePriceKopecks: 35_000 }),
       expect.objectContaining({ id: 'zero', basePriceKopecks: 35_000 }),
     ]);
@@ -248,7 +256,7 @@ describe('future lesson price synchronization', () => {
       expect(accessMocks.loadCurrentAccessLevel).toHaveBeenCalledTimes(1);
     });
     await act(async () => {});
-    expect(storageMocks.saveLessons).not.toHaveBeenCalled();
+    expect(storageMocks.updateLessons).not.toHaveBeenCalled();
   });
 
   it('updates matching future lessons after the student price is saved', async () => {
@@ -257,7 +265,7 @@ describe('future lesson price synchronization', () => {
       lesson({ id: 'past', time: '11:00', basePriceKopecks: 32_500 }),
       lesson({ id: 'future', time: '13:00', basePriceKopecks: 32_500 }),
     ]);
-    storageMocks.saveStudent.mockImplementation(async (saved: Student) => {
+    storageMocks.saveStudentPrice.mockImplementation(async (saved: Student) => {
       storageMocks.loadStudents.mockResolvedValue([saved]);
       return saved;
     });
@@ -265,11 +273,11 @@ describe('future lesson price synchronization', () => {
     await renderApp();
     await changeStudentPrice('350');
 
-    await vi.waitFor(() => expect(storageMocks.saveStudent).toHaveBeenCalled());
-    expect(storageMocks.saveLessons).toHaveBeenCalledWith([
+    await vi.waitFor(() => expect(storageMocks.saveStudentPrice).toHaveBeenCalled());
+    expect(storageMocks.updateLessons).toHaveBeenCalledWith([
       expect.objectContaining({ id: 'future', basePriceKopecks: 35_000 }),
     ]);
-    expect(storageMocks.saveLessons.mock.calls.flat(2)).not.toEqual(
+    expect(storageMocks.updateLessons.mock.calls.flat(2)).not.toEqual(
       expect.arrayContaining([expect.objectContaining({ id: 'past', basePriceKopecks: 35_000 })]),
     );
   });
@@ -279,11 +287,11 @@ describe('future lesson price synchronization', () => {
     storageMocks.loadLessons.mockResolvedValue([
       lesson({ id: 'future', time: '13:00', basePriceKopecks: 32_500 }),
     ]);
-    storageMocks.saveStudent.mockImplementation(async (saved: Student) => {
+    storageMocks.saveStudentPrice.mockImplementation(async (saved: Student) => {
       storageMocks.loadStudents.mockResolvedValue([saved]);
       return saved;
     });
-    storageMocks.saveLessons.mockRejectedValueOnce(new Error('offline'));
+    storageMocks.updateLessons.mockRejectedValueOnce(new Error('offline'));
 
     await renderApp();
     await changeStudentPrice('350');
@@ -292,7 +300,7 @@ describe('future lesson price synchronization', () => {
       expect(container.querySelector('.status-message')?.textContent)
         .toBe('Цена ученика сохранена, но не удалось обновить будущие уроки. Обнови данные, чтобы повторить попытку.');
     });
-    expect(storageMocks.saveStudent).toHaveBeenCalledWith(
+    expect(storageMocks.saveStudentPrice).toHaveBeenCalledWith(
       expect.objectContaining({ pricePerLesson: 350 }),
     );
     expect(document.body.querySelector<HTMLInputElement>('.student-price-field input')?.value).toBe('350');
@@ -314,14 +322,14 @@ describe('future lesson price synchronization', () => {
       priceInput!.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
-    expect(storageMocks.saveStudent).not.toHaveBeenCalled();
-    expect(storageMocks.saveLessons).not.toHaveBeenCalled();
+    expect(storageMocks.saveStudentPrice).not.toHaveBeenCalled();
+    expect(storageMocks.updateLessons).not.toHaveBeenCalled();
   });
 
   it('rechecks the selected student price immediately before saving a future lesson', async () => {
     storageMocks.loadLessons.mockResolvedValue([]);
     storageMocks.loadStudents.mockResolvedValue([{ ...maryam, pricePerLesson: 325 }]);
-    storageMocks.saveStudent.mockImplementation(async (saved: Student) => {
+    storageMocks.saveStudentPrice.mockImplementation(async (saved: Student) => {
       storageMocks.loadStudents.mockResolvedValue([saved]);
       return saved;
     });
@@ -329,7 +337,7 @@ describe('future lesson price synchronization', () => {
     await renderApp();
     await openFutureLessonAndChooseStudent('Maryam K.');
     await changeStudentPrice('350');
-    await vi.waitFor(() => expect(storageMocks.saveStudent).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(storageMocks.saveStudentPrice).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(storageMocks.loadStudents).toHaveBeenCalledTimes(2));
     await closeStudentManager();
     const lessonForm = document.body.querySelector<HTMLFormElement>('.lesson-modal');
@@ -339,7 +347,7 @@ describe('future lesson price synchronization', () => {
     });
 
     await vi.waitFor(() => {
-      expect(storageMocks.saveLessons).toHaveBeenCalledWith([
+      expect(storageMocks.createLessons).toHaveBeenCalledWith([
         expect.objectContaining({ student: 'Maryam K.', basePriceKopecks: 35_000 }),
       ]);
     });
@@ -351,14 +359,14 @@ describe('future lesson price synchronization', () => {
       lesson({ basePriceKopecks: 32_500 }),
     ]);
     storageMocks.loadStudents.mockResolvedValue([{ ...maryam, pricePerLesson: 325 }]);
-    storageMocks.saveStudent.mockImplementation((saved: Student) => studentSave.promise.then(() => {
+    storageMocks.saveStudentPrice.mockImplementation((saved: Student) => studentSave.promise.then(() => {
       storageMocks.loadStudents.mockResolvedValue([saved]);
       return saved;
     }));
 
     await renderApp();
     await changeStudentPrice('400');
-    await vi.waitFor(() => expect(storageMocks.saveStudent).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(storageMocks.saveStudentPrice).toHaveBeenCalledTimes(1));
 
     const refreshButton = container.querySelector<HTMLButtonElement>(
       '.calendar-toolbar .small-icon-button',
@@ -369,7 +377,7 @@ describe('future lesson price synchronization', () => {
 
     await act(async () => studentSave.resolve({ ...maryam, pricePerLesson: 400 }));
     await vi.waitFor(() => {
-      expect(storageMocks.saveLessons).toHaveBeenCalledWith([
+      expect(storageMocks.updateLessons).toHaveBeenCalledWith([
         expect.objectContaining({ basePriceKopecks: 40_000 }),
       ]);
       expect(storageMocks.loadLessons).toHaveBeenCalledTimes(3);
@@ -381,22 +389,18 @@ describe('future lesson price synchronization', () => {
     let persistedLessons = [lesson({ id: 'future', basePriceKopecks: 32_500 })];
     storageMocks.loadLessons.mockImplementation(async () => persistedLessons);
     storageMocks.loadStudents.mockResolvedValue([{ ...maryam, pricePerLesson: 325 }]);
-    storageMocks.saveStudent.mockImplementation(() => studentSave.promise);
+    storageMocks.saveStudentPrice.mockImplementation(() => studentSave.promise);
     storageMocks.removeLesson.mockImplementation(async (lessonId: string) => {
       persistedLessons = persistedLessons.filter((candidate) => candidate.id !== lessonId);
     });
-    storageMocks.saveLessons.mockImplementation(async (saved: Lesson[]) => {
-      const savedIds = new Set(saved.map((candidate) => candidate.id));
-      persistedLessons = [
-        ...persistedLessons.filter((candidate) => !savedIds.has(candidate.id)),
-        ...saved,
-      ];
-      return saved;
+    storageMocks.updateLessons.mockImplementation(async (updates: LessonChanges[]) => {
+      persistedLessons = mergeLessonUpdates(persistedLessons, updates);
+      return updates.map(({ id }) => id);
     });
 
     await renderApp();
     await changeStudentPrice('350');
-    await vi.waitFor(() => expect(storageMocks.saveStudent).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(storageMocks.saveStudentPrice).toHaveBeenCalledTimes(1));
 
     await deleteFirstLesson();
     await vi.waitFor(() => expect(storageMocks.removeLesson).toHaveBeenCalledTimes(1));
@@ -412,19 +416,15 @@ describe('future lesson price synchronization', () => {
     let persistedLessons = [lesson({ id: 'future', basePriceKopecks: 32_500 })];
     storageMocks.loadLessons.mockImplementation(async () => persistedLessons);
     storageMocks.loadStudents.mockResolvedValue([{ ...maryam, pricePerLesson: 325 }]);
-    storageMocks.saveStudent.mockImplementation(() => studentSave.promise);
-    storageMocks.saveLessons.mockImplementation(async (saved: Lesson[]) => {
-      const savedIds = new Set(saved.map((candidate) => candidate.id));
-      persistedLessons = [
-        ...persistedLessons.filter((candidate) => !savedIds.has(candidate.id)),
-        ...saved,
-      ];
-      return saved;
+    storageMocks.saveStudentPrice.mockImplementation(() => studentSave.promise);
+    storageMocks.updateLessons.mockImplementation(async (updates: LessonChanges[]) => {
+      persistedLessons = mergeLessonUpdates(persistedLessons, updates);
+      return updates.map(({ id }) => id);
     });
 
     await renderApp();
     await changeStudentPrice('350');
-    await vi.waitFor(() => expect(storageMocks.saveStudent).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(storageMocks.saveStudentPrice).toHaveBeenCalledTimes(1));
 
     await moveFirstLessonTo('15:00', '11 августа');
     await vi.waitFor(() => {
@@ -450,7 +450,7 @@ describe('future lesson price synchronization', () => {
     await moveFirstLessonTo('15:00', '11 августа');
 
     await vi.waitFor(() => {
-      expect(storageMocks.saveLessons).toHaveBeenCalledWith([
+      expect(storageMocks.updateLessons).toHaveBeenCalledWith([
         expect.objectContaining({ id: 'historical', time: '15:00', basePriceKopecks: 35_000 }),
       ]);
     });
@@ -461,17 +461,17 @@ describe('future lesson price synchronization', () => {
     let persistedLessons = [lesson({ id: 'historical', time: '11:00', basePriceKopecks: 32_500 })];
     storageMocks.loadLessons.mockImplementation(async () => persistedLessons);
     storageMocks.loadStudents.mockResolvedValue([{ ...maryam, pricePerLesson: 325 }]);
-    storageMocks.saveStudent.mockImplementation(() => studentSave.promise);
-    storageMocks.saveLessons.mockImplementation(async (saved: Lesson[]) => {
-      persistedLessons = saved;
-      return saved;
+    storageMocks.saveStudentPrice.mockImplementation(() => studentSave.promise);
+    storageMocks.updateLessons.mockImplementation(async (updates: LessonChanges[]) => {
+      persistedLessons = mergeLessonUpdates(persistedLessons, updates);
+      return updates.map(({ id }) => id);
     });
 
     await renderApp();
     await changeStudentPrice('350');
-    await vi.waitFor(() => expect(storageMocks.saveStudent).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(storageMocks.saveStudentPrice).toHaveBeenCalledTimes(1));
     await moveFirstLessonTo('15:00', '11 августа');
-    await vi.waitFor(() => expect(storageMocks.saveLessons).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(storageMocks.updateLessons).toHaveBeenCalledTimes(1));
 
     await act(async () => studentSave.reject(new Error('tariff rejected')));
     await vi.waitFor(() => {
@@ -487,24 +487,24 @@ describe('future lesson price synchronization', () => {
     const studentSave = deferred<Student>();
     storageMocks.loadLessons.mockResolvedValue([]);
     storageMocks.loadStudents.mockResolvedValue([{ ...maryam, pricePerLesson: 325 }]);
-    storageMocks.saveStudent.mockImplementation(() => studentSave.promise);
+    storageMocks.saveStudentPrice.mockImplementation(() => studentSave.promise);
 
     await renderApp();
     const lessonForm = await openFutureLessonAndChooseStudent('Maryam K.');
     await changeStudentPrice('350');
-    await vi.waitFor(() => expect(storageMocks.saveStudent).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(storageMocks.saveStudentPrice).toHaveBeenCalledTimes(1));
     await closeStudentManager();
     await act(async () => {
       lessonForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     });
-    await vi.waitFor(() => expect(storageMocks.saveLessons).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(storageMocks.createLessons).toHaveBeenCalledTimes(1));
 
     await act(async () => studentSave.reject(new Error('tariff rejected')));
     await vi.waitFor(() => {
       expect(container.querySelector('.status-message')?.textContent)
         .toContain('Не удалось сохранить цену адепта');
     });
-    expect(storageMocks.saveLessons).toHaveBeenCalledWith([
+    expect(storageMocks.createLessons).toHaveBeenCalledWith([
       expect.objectContaining({ student: 'Maryam K.', basePriceKopecks: 32_500 }),
     ]);
   });
@@ -525,7 +525,7 @@ describe('future lesson price synchronization', () => {
         basePriceKopecks: 40_000,
       }),
     ]);
-    storageMocks.saveStudent.mockImplementation(async (saved: Student) => {
+    storageMocks.saveStudentPrice.mockImplementation(async (saved: Student) => {
       if (saved.id === maryam.id) {
         return maryamSave.promise;
       }
@@ -539,13 +539,13 @@ describe('future lesson price synchronization', () => {
     await renderApp();
     await changeStudentPrice('350', 'Maryam K.');
     await changeStudentPrice('450', 'Nora S.');
-    await vi.waitFor(() => expect(storageMocks.saveStudent).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(storageMocks.saveStudentPrice).toHaveBeenCalledTimes(1));
 
     await act(async () => maryamSave.reject(new Error('maryam tariff rejected')));
-    await vi.waitFor(() => expect(storageMocks.saveStudent).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(storageMocks.saveLessons).toHaveBeenCalled());
+    await vi.waitFor(() => expect(storageMocks.saveStudentPrice).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(storageMocks.updateLessons).toHaveBeenCalled());
 
-    const savedLessonUpdates = storageMocks.saveLessons.mock.calls.flatMap(([saved]) => saved);
+    const savedLessonUpdates = storageMocks.updateLessons.mock.calls.flatMap(([saved]) => saved);
     expect(savedLessonUpdates).toContainEqual(
       expect.objectContaining({ id: 'nora-future', basePriceKopecks: 45_000 }),
     );
@@ -578,7 +578,7 @@ describe('future lesson price synchronization', () => {
     await vi.waitFor(() => {
       expect(storageMocks.loadLessons).toHaveBeenCalledTimes(2);
       expect(storageMocks.loadStudents).toHaveBeenCalledTimes(2);
-      expect(storageMocks.saveLessons).toHaveBeenCalledWith([
+      expect(storageMocks.updateLessons).toHaveBeenCalledWith([
         expect.objectContaining({ id: 'stale', basePriceKopecks: 40_000 }),
       ]);
     });
@@ -588,13 +588,13 @@ describe('future lesson price synchronization', () => {
       olderStudents.resolve([maryam]);
     });
 
-    await vi.waitFor(() => expect(storageMocks.saveLessons).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(storageMocks.updateLessons).toHaveBeenCalledTimes(1));
   });
 
   it('persists the newer price batch last when refreshes overlap', async () => {
     const firstSave = deferred<Lesson[]>();
     const persistedBatches: Lesson[][] = [];
-    storageMocks.saveLessons
+    storageMocks.updateLessons
       .mockImplementationOnce(() => firstSave.promise.then((saved) => {
         persistedBatches.push(saved);
         return saved;
@@ -605,7 +605,7 @@ describe('future lesson price synchronization', () => {
       });
 
     await renderApp();
-    await vi.waitFor(() => expect(storageMocks.saveLessons).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(storageMocks.updateLessons).toHaveBeenCalledTimes(1));
 
     storageMocks.loadLessons.mockResolvedValue([
       lesson({ id: 'stale', basePriceKopecks: 32_500 }),
@@ -636,7 +636,7 @@ describe('future lesson price synchronization', () => {
   it('runs a user deletion after an already-started background price batch', async () => {
     const backgroundSave = deferred<Lesson[]>();
     const operations: string[] = [];
-    storageMocks.saveLessons.mockImplementationOnce(() => backgroundSave.promise.then((saved) => {
+    storageMocks.updateLessons.mockImplementationOnce(() => backgroundSave.promise.then((saved) => {
       operations.push('background-save');
       return saved;
     }));
@@ -645,7 +645,7 @@ describe('future lesson price synchronization', () => {
     });
 
     await renderApp();
-    await vi.waitFor(() => expect(storageMocks.saveLessons).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(storageMocks.updateLessons).toHaveBeenCalledTimes(1));
 
     await deleteFirstLesson();
     expect(operations).toEqual([]);
@@ -665,7 +665,7 @@ describe('future lesson price synchronization', () => {
   it('runs a user lesson edit after an already-started background price batch', async () => {
     const backgroundSave = deferred<Lesson[]>();
     const operations: string[] = [];
-    storageMocks.saveLessons
+    storageMocks.updateLessons
       .mockImplementationOnce(() => backgroundSave.promise.then((saved) => {
         operations.push('background-save');
         return saved;
@@ -676,7 +676,7 @@ describe('future lesson price synchronization', () => {
       });
 
     await renderApp();
-    await vi.waitFor(() => expect(storageMocks.saveLessons).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(storageMocks.updateLessons).toHaveBeenCalledTimes(1));
 
     await moveFirstLessonTo('15:00');
     expect(operations).toEqual([]);
@@ -702,7 +702,7 @@ describe('future lesson price synchronization', () => {
     storageMocks.loadStudents
       .mockResolvedValueOnce([maryam])
       .mockResolvedValueOnce([maryam]);
-    storageMocks.saveLessons
+    storageMocks.updateLessons
       .mockImplementationOnce(() => userEdit.promise)
       .mockImplementationOnce(async (saved: Lesson[]) => saved);
 
@@ -710,7 +710,7 @@ describe('future lesson price synchronization', () => {
     await vi.waitFor(() => expect(container.querySelector('.lesson-card')).not.toBeNull());
 
     await moveFirstLessonTo('15:00');
-    await vi.waitFor(() => expect(storageMocks.saveLessons).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(storageMocks.updateLessons).toHaveBeenCalledTimes(1));
 
     const refreshButton = container.querySelector<HTMLButtonElement>(
       '.calendar-toolbar .small-icon-button',
@@ -724,11 +724,9 @@ describe('future lesson price synchronization', () => {
     await vi.waitFor(() => {
       expect(storageMocks.loadLessons).toHaveBeenCalledTimes(3);
       expect(storageMocks.loadStudents).toHaveBeenCalledTimes(2);
-      expect(storageMocks.saveLessons).toHaveBeenCalledTimes(2);
+      expect(storageMocks.updateLessons).toHaveBeenCalledTimes(2);
     });
-    expect(storageMocks.saveLessons).toHaveBeenLastCalledWith([
-      expect.objectContaining({ id: 'stale', time: '15:00', basePriceKopecks: 35_000 }),
-    ]);
+    expect(storageMocks.updateLessons).toHaveBeenLastCalledWith([{ id: 'stale', basePriceKopecks: 35_000 }]);
   });
 
   it('keeps the reason of a failed change when the refresh it has overtaken is repeated', async () => {
@@ -738,7 +736,7 @@ describe('future lesson price synchronization', () => {
       .mockImplementationOnce(() => refreshedLessons.promise)
       .mockResolvedValue([lesson({})]);
     storageMocks.loadStudents.mockResolvedValue([maryam]);
-    storageMocks.saveLessons.mockRejectedValue(new Error('offline'));
+    storageMocks.updateLessons.mockRejectedValue(new Error('offline'));
 
     await renderApp();
     await vi.waitFor(() => expect(container.querySelector('.lesson-card')).not.toBeNull());
@@ -758,7 +756,7 @@ describe('future lesson price synchronization', () => {
     storageMocks.loadStudents
       .mockImplementationOnce(() => firstStudents.promise)
       .mockResolvedValue([maryam]);
-    storageMocks.saveLessons.mockImplementation(async (saved: Lesson[]) => saved);
+    storageMocks.updateLessons.mockImplementation(async (saved: Lesson[]) => saved);
 
     await renderApp();
     await vi.waitFor(() => expect(container.querySelector('.lesson-card')).not.toBeNull());
@@ -778,14 +776,14 @@ describe('future lesson price synchronization', () => {
       .mockResolvedValueOnce([lesson({ basePriceKopecks: 35_000 })])
       .mockReturnValueOnce(new Promise(() => undefined));
     storageMocks.loadStudents.mockResolvedValue([maryam]);
-    storageMocks.saveLessons.mockImplementationOnce(() => savedLesson.promise);
+    storageMocks.updateLessons.mockImplementationOnce(() => savedLesson.promise);
 
     await renderApp();
     await vi.waitFor(() => expect(container.querySelector('.lesson-card')).not.toBeNull());
     await moveFirstLessonTo('15:00');
     expect(findSlot('10:00').disabled).toBe(true);
 
-    await act(async () => savedLesson.resolve([]));
+    await act(async () => savedLesson.resolve([lesson({})]));
 
     await vi.waitFor(() => expect(storageMocks.loadLessons).toHaveBeenCalledTimes(2));
     expect(findSlot('10:00').disabled).toBe(false);
@@ -813,7 +811,7 @@ describe('future lesson price synchronization', () => {
 
     await act(async () => userDelete.resolve());
     await vi.waitFor(() => expect(storageMocks.loadLessons).toHaveBeenCalledTimes(2));
-    expect(storageMocks.saveLessons).not.toHaveBeenCalled();
+    expect(storageMocks.updateLessons).not.toHaveBeenCalled();
     expect(container.querySelector('.lesson-card')).toBeNull();
   });
 
@@ -882,7 +880,7 @@ describe('future lesson price synchronization', () => {
     await act(async () => onAuthStateChange?.('SIGNED_IN', { user: { id: 'editor-2' } }));
     await vi.waitFor(() => expect(storageMocks.loadLessons).toHaveBeenCalledTimes(2));
     expect(container.querySelector('.lesson-card')).toBeNull();
-    expect(storageMocks.saveLessons).not.toHaveBeenCalled();
+    expect(storageMocks.updateLessons).not.toHaveBeenCalled();
 
     await act(async () => {
       newLessons.resolve([lesson({ id: 'fresh', basePriceKopecks: 35_000 })]);
@@ -898,10 +896,10 @@ describe('future lesson price synchronization', () => {
       onAuthStateChange = listener;
       return { data: { subscription: { unsubscribe: authMocks.unsubscribe } } };
     });
-    storageMocks.saveLessons.mockImplementationOnce(() => backgroundSave.promise);
+    storageMocks.updateLessons.mockImplementationOnce(() => backgroundSave.promise);
 
     await renderApp();
-    await vi.waitFor(() => expect(storageMocks.saveLessons).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(storageMocks.updateLessons).toHaveBeenCalledTimes(1));
     await deleteFirstLesson();
     expect(storageMocks.removeLesson).not.toHaveBeenCalled();
 
@@ -956,20 +954,20 @@ describe('future lesson price synchronization', () => {
       olderUserOneLessons.resolve([lesson({ id: 'user-one-stale', basePriceKopecks: 32_500 })]);
       olderUserOneStudents.resolve([maryam]);
     });
-    expect(storageMocks.saveLessons).not.toHaveBeenCalled();
+    expect(storageMocks.updateLessons).not.toHaveBeenCalled();
 
     await act(async () => {
       userTwoLessons.resolve([lesson({ id: 'user-two', basePriceKopecks: 32_500 })]);
       userTwoStudents.resolve([maryam]);
     });
     await vi.waitFor(() => expect(container.querySelector('.lesson-card')).not.toBeNull());
-    expect(storageMocks.saveLessons).not.toHaveBeenCalled();
+    expect(storageMocks.updateLessons).not.toHaveBeenCalled();
   });
 
   it('clears lesson loading when a newer student refresh invalidates its data snapshot', async () => {
     const olderLessons = deferred<Lesson[]>();
     storageMocks.loadLessons.mockImplementationOnce(() => olderLessons.promise);
-    storageMocks.saveStudent.mockImplementation(async (student: Student) => student);
+    storageMocks.createStudent.mockResolvedValue(undefined);
 
     await renderApp();
     await vi.waitFor(() => expect(container.querySelector<HTMLButtonElement>('[title="Адепты"]')).not.toBeNull());
@@ -986,7 +984,7 @@ describe('future lesson price synchronization', () => {
     await act(async () => {
       studentForm?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     });
-    await vi.waitFor(() => expect(storageMocks.saveStudent).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(storageMocks.createStudent).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(storageMocks.loadStudents).toHaveBeenCalledTimes(2));
 
     await act(async () => {
@@ -996,7 +994,7 @@ describe('future lesson price synchronization', () => {
   });
 
   it('shows a sync error without looping and retries after manual refresh', async () => {
-    storageMocks.saveLessons
+    storageMocks.updateLessons
       .mockRejectedValueOnce(new Error('offline'))
       .mockImplementationOnce(async (saved: Lesson[]) => saved);
 
@@ -1006,12 +1004,12 @@ describe('future lesson price synchronization', () => {
       expect(container.querySelector('.status-message')?.textContent)
         .toBe('Не удалось обновить цены будущих уроков. Обнови данные, чтобы повторить попытку.');
     });
-    expect(storageMocks.saveLessons).toHaveBeenCalledTimes(1);
+    expect(storageMocks.updateLessons).toHaveBeenCalledTimes(1);
 
     const refreshButton = container.querySelector<HTMLButtonElement>(
       '.calendar-toolbar .small-icon-button',
     );
     await act(async () => refreshButton?.click());
-    await vi.waitFor(() => expect(storageMocks.saveLessons).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(storageMocks.updateLessons).toHaveBeenCalledTimes(2));
   });
 });

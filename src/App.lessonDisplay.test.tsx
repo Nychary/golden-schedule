@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEmptyLesson } from './lessons';
 import type { Lesson, Student } from './types';
 
 const styles = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
@@ -37,14 +38,11 @@ import { App } from './App';
 
 function lesson(overrides: Partial<Lesson> = {}): Lesson {
   return {
+    ...createEmptyLesson('2026-08-10', '09:00'),
     id: 'lesson-1',
     student: 'Анна',
     subject: 'english',
-    date: '2026-08-10',
-    time: '09:00',
-    durationMinutes: 60,
     basePriceKopecks: 32_500,
-    note: '',
     ...overrides,
   };
 }

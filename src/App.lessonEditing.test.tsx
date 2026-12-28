@@ -3,12 +3,14 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEmptyLesson } from './lessons';
 import type { Lesson, Student } from './types';
 
 const storageMocks = vi.hoisted(() => ({
   loadLessons: vi.fn(),
   loadStudents: vi.fn(),
-  saveLessons: vi.fn(),
+  createLessons: vi.fn(),
+  updateLessons: vi.fn(),
 }));
 
 vi.mock('./supabaseClient', () => ({
@@ -27,7 +29,8 @@ vi.mock('./scheduleStorage', async (importOriginal) => {
     ...actual,
     loadLessons: storageMocks.loadLessons,
     loadStudents: storageMocks.loadStudents,
-    saveLessons: storageMocks.saveLessons,
+    createLessons: storageMocks.createLessons,
+    updateLessons: storageMocks.updateLessons,
   };
 });
 
@@ -51,14 +54,11 @@ const boris: Student = {
 
 function lesson(overrides: Partial<Lesson> = {}): Lesson {
   return {
+    ...createEmptyLesson('2026-08-10', '09:00'),
     id: 'lesson-1',
     student: 'Анна',
     subject: 'english',
-    date: '2026-08-10',
-    time: '09:00',
-    durationMinutes: 60,
     basePriceKopecks: 30_000,
-    note: '',
     ...overrides,
   };
 }
@@ -74,7 +74,8 @@ describe('lesson editing', () => {
     localStorage.clear();
     storageMocks.loadLessons.mockReset().mockResolvedValue([]);
     storageMocks.loadStudents.mockReset().mockResolvedValue([anna]);
-    storageMocks.saveLessons.mockReset().mockImplementation(async (savedLessons: Lesson[]) => savedLessons);
+    storageMocks.createLessons.mockReset().mockResolvedValue(undefined);
+    storageMocks.updateLessons.mockReset().mockImplementation(async (updates: Lesson[]) => updates.map(({ id }) => id));
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -126,6 +127,24 @@ describe('lesson editing', () => {
     });
   }
 
+  function findField(modal: HTMLFormElement, label: string) {
+    const field = [...modal.querySelectorAll('label')].find((candidate) => candidate.textContent?.trim() === label);
+    expect(field, label).toBeDefined();
+    return field!.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')!;
+  }
+
+  async function type(modal: HTMLFormElement, label: string, text: string) {
+    const field = findField(modal, label);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set?.call(field, text);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  async function tick(modal: HTMLFormElement, label: string) {
+    await act(async () => findField(modal, label).click());
+  }
+
   async function submit(modal: HTMLFormElement) {
     await act(async () => {
       modal.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -172,8 +191,8 @@ describe('lesson editing', () => {
     await chooseRadio(modal, 'lesson-duration', '90');
     await submit(modal);
 
-    expect(storageMocks.saveLessons).toHaveBeenCalledTimes(1);
-    expect(storageMocks.saveLessons).toHaveBeenCalledWith([
+    expect(storageMocks.createLessons).toHaveBeenCalledTimes(1);
+    expect(storageMocks.createLessons).toHaveBeenCalledWith([
       expect.objectContaining({ durationMinutes: 90, basePriceKopecks: 32_500 }),
     ]);
   });
@@ -187,8 +206,8 @@ describe('lesson editing', () => {
     await chooseRadio(modal, 'lesson-duration', '90');
     await submit(modal);
 
-    expect(storageMocks.saveLessons).toHaveBeenCalledWith([
-      expect.objectContaining({ id: 'lesson-1', durationMinutes: 90, basePriceKopecks: 30_000 }),
+    expect(storageMocks.updateLessons).toHaveBeenCalledWith([
+      { id: 'lesson-1', durationMinutes: 90 },
     ]);
   });
 
@@ -201,7 +220,7 @@ describe('lesson editing', () => {
     await chooseStudent(modal, 'Борис');
     await submit(modal);
 
-    expect(storageMocks.saveLessons).toHaveBeenCalledWith([
+    expect(storageMocks.updateLessons).toHaveBeenCalledWith([
       expect.objectContaining({ id: 'lesson-1', student: 'Борис', basePriceKopecks: 45_000 }),
     ]);
   });
@@ -213,8 +232,8 @@ describe('lesson editing', () => {
     await chooseRadio(modal, 'lesson-repeat', 'weekly');
     await submit(modal);
 
-    expect(storageMocks.saveLessons).toHaveBeenCalledTimes(1);
-    expect(storageMocks.saveLessons.mock.calls[0]?.[0]).toHaveLength(26);
+    expect(storageMocks.createLessons).toHaveBeenCalledTimes(1);
+    expect(storageMocks.createLessons.mock.calls[0]?.[0]).toHaveLength(26);
   });
 
   it('rejects a whole recurring series and lists all conflicting dates', async () => {
@@ -230,7 +249,7 @@ describe('lesson editing', () => {
     await chooseRadio(modal, 'lesson-repeat', 'weekly');
     await submit(modal);
 
-    expect(storageMocks.saveLessons).not.toHaveBeenCalled();
+    expect(storageMocks.createLessons).not.toHaveBeenCalled();
     expect(document.body.querySelector('.lesson-modal')).not.toBeNull();
     const errorText = document.body.querySelector('.lesson-editor-error')?.textContent ?? '';
     expect(errorText).toContain('10.08.2026 09:00');
@@ -246,7 +265,7 @@ describe('lesson editing', () => {
     await setStartHour(modal, '20');
     await submit(modal);
 
-    expect(storageMocks.saveLessons).not.toHaveBeenCalled();
+    expect(storageMocks.createLessons).not.toHaveBeenCalled();
     expect(document.body.querySelector('.lesson-modal')).not.toBeNull();
     expect(document.body.querySelector('.lesson-editor-error')?.textContent).toContain('21:00');
   });
@@ -268,7 +287,7 @@ describe('lesson editing', () => {
     expect(document.body.querySelector('.lesson-modal')).not.toBeNull();
     await submit(modal);
 
-    expect(storageMocks.saveLessons).not.toHaveBeenCalled();
+    expect(storageMocks.createLessons).not.toHaveBeenCalled();
     expect(document.body.querySelector('.lesson-editor-error')?.textContent).toContain('дату');
   });
 
@@ -277,13 +296,85 @@ describe('lesson editing', () => {
     await renderApp();
     await dragFirstLessonTo('11:00');
 
-    expect(storageMocks.saveLessons).toHaveBeenCalledWith([
-      expect.objectContaining({
-        id: 'lesson-1',
-        time: '11:00',
-        durationMinutes: 90,
-        basePriceKopecks: 32_500,
-      }),
+    expect(storageMocks.updateLessons).toHaveBeenCalledWith([
+      { id: 'lesson-1', date: '2026-08-10', time: '11:00', basePriceKopecks: 32_500 },
+    ]);
+  });
+
+  it('writes only the field that was edited', async () => {
+    storageMocks.loadLessons.mockResolvedValue([lesson({ note: 'Старая заметка' })]);
+    await renderApp();
+    const modal = await openFirstSlot();
+    await type(modal, 'Тема урока', '  Past Simple ');
+    await submit(modal);
+
+    expect(storageMocks.updateLessons).toHaveBeenCalledWith([{ id: 'lesson-1', topic: 'Past Simple' }]);
+  });
+
+  it('writes nothing when nothing was edited', async () => {
+    storageMocks.loadLessons.mockResolvedValue([lesson()]);
+    await renderApp();
+    await submit(await openFirstSlot());
+
+    expect(document.body.querySelector('.lesson-modal')).toBeNull();
+    expect(storageMocks.updateLessons).not.toHaveBeenCalled();
+  });
+
+  it('lets an old lesson that ends too late be marked as held', async () => {
+    storageMocks.loadLessons.mockResolvedValue([lesson({ time: '20:30' })]);
+    await renderApp();
+    await act(async () => container.querySelector<HTMLElement>('.lesson-card')?.click());
+    const modal = document.body.querySelector<HTMLFormElement>('.lesson-modal')!;
+    await tick(modal, 'Проведён');
+    await submit(modal);
+
+    expect(storageMocks.updateLessons).toHaveBeenCalledWith([{ id: 'lesson-1', isHeld: true }]);
+  });
+
+  it('does not bring back a lesson that was deleted on another device', async () => {
+    storageMocks.loadLessons.mockResolvedValueOnce([lesson()]).mockResolvedValue([]);
+    storageMocks.updateLessons.mockResolvedValue([]);
+    await renderApp();
+    await dragFirstLessonTo('11:00');
+
+    expect(container.querySelector('.status-message')?.textContent).toContain('удалили на другом устройстве');
+    expect(container.querySelector('.lesson-card')).toBeNull();
+  });
+
+  it('gives the topic, the homework and the marks only to the first lesson of a series', async () => {
+    await renderApp();
+    const modal = await openFirstSlot();
+    await chooseStudent(modal, 'Анна');
+    await chooseRadio(modal, 'lesson-repeat', 'weekly');
+    await type(modal, 'Тема урока', 'Знакомство');
+    await type(modal, 'Домашнее задание', 'Стр. 5');
+    await tick(modal, 'Проведён');
+    await tick(modal, 'Оплачен');
+    await submit(modal);
+
+    const [first, ...others] = storageMocks.createLessons.mock.calls[0]?.[0] as Lesson[];
+    expect(first).toMatchObject({ topic: 'Знакомство', homework: 'Стр. 5', isHeld: true, isPaid: true });
+    expect(new Set(others.map(({ topic, homework, isHeld, isPaid }) => [topic, homework, isHeld, isPaid].join())))
+      .toEqual(new Set([',,false,false']));
+  });
+
+  it('freezes the current price when a coming lesson is paid', async () => {
+    storageMocks.loadLessons.mockResolvedValue([lesson({ date: '2026-08-11', basePriceKopecks: 32_500 })]);
+    await renderApp();
+    await act(async () => container.querySelector<HTMLElement>('.lesson-card')?.click());
+    const modal = document.body.querySelector<HTMLFormElement>('.lesson-modal')!;
+    await tick(modal, 'Оплачен');
+    await submit(modal);
+    expect(storageMocks.updateLessons).toHaveBeenCalledWith([{ id: 'lesson-1', isPaid: true }]);
+
+    storageMocks.loadLessons.mockResolvedValue([
+      lesson({ date: '2026-08-11', basePriceKopecks: 32_500, isPaid: true }),
+    ]);
+    storageMocks.loadStudents.mockResolvedValue([{ ...anna, pricePerLesson: 400 }]);
+    await act(async () => container.querySelector<HTMLButtonElement>('[title="Обновить данные"]')?.click());
+    await dragFirstLessonTo('15:00');
+    expect(storageMocks.updateLessons.mock.lastCall?.[0]).toEqual([
+      { id: 'lesson-1', date: '2026-08-10', time: '15:00' },
     ]);
   });
 
@@ -292,7 +383,7 @@ describe('lesson editing', () => {
     await renderApp();
     await dragFirstLessonTo('20:00');
 
-    expect(storageMocks.saveLessons).not.toHaveBeenCalled();
+    expect(storageMocks.updateLessons).not.toHaveBeenCalled();
     expect(container.querySelector('.status-message')?.textContent).toContain('21:00');
   });
 
@@ -304,7 +395,7 @@ describe('lesson editing', () => {
     await renderApp();
     await dragFirstLessonTo('11:00');
 
-    expect(storageMocks.saveLessons).not.toHaveBeenCalled();
+    expect(storageMocks.updateLessons).not.toHaveBeenCalled();
     expect(container.querySelector('.status-message')?.textContent).toContain('другой урок');
   });
 
@@ -312,7 +403,7 @@ describe('lesson editing', () => {
     ['lesson_out_of_bounds', '21:00'],
     ['lesson_time_conflict', 'другой урок'],
   ])('shows a specific message for the %s storage error', async (storageError, expectedMessage) => {
-    storageMocks.saveLessons.mockRejectedValueOnce({ message: storageError });
+    storageMocks.createLessons.mockRejectedValueOnce({ message: storageError });
     await renderApp();
     const modal = await openFirstSlot();
     await chooseStudent(modal, 'Анна');

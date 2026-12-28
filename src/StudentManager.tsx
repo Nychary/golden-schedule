@@ -6,6 +6,7 @@ import {
   createEmptyStudent,
   formatStudentName,
   getNewStudentError,
+  matchesName,
   normalizePrice,
   SUBJECT_LABELS,
   SUBJECTS,
@@ -36,6 +37,8 @@ export function StudentManager({
   onDelete,
   onClose,
 }: StudentManagerProps) {
+  const [query, setQuery] = useState('');
+
   return (
     <ModalDialog label="Управление адептами" onClose={onClose}>
       <section className="lesson-modal student-modal">
@@ -48,9 +51,16 @@ export function StudentManager({
         {isEditor && <NewStudentForm students={students} isSaving={isSaving} onAdd={onAdd} />}
         {statusMessage && <p className="auth-error" role="status">{statusMessage}</p>}
 
+        <label>
+          Найти адепта
+          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Имя или фамилия" />
+        </label>
+
         <div className="student-lists">
           {SUBJECTS.map((subject) => {
-            const subjectStudents = students.filter((student) => student.subject === subject);
+            const subjectStudents = students.filter((student) => (
+              student.subject === subject && matchesName(student, query)
+            ));
             return (
               <section className="student-group" key={subject} aria-label={SUBJECT_LABELS[subject]}>
                 <h3>{SUBJECT_LABELS[subject]}</h3>
@@ -78,7 +88,7 @@ export function StudentManager({
                     ))}
                   </ul>
                 ) : (
-                  <p className="empty-students">Пока никого</p>
+                  <p className="empty-students">{query.trim() ? 'Никого не нашлось' : 'Пока никого'}</p>
                 )}
               </section>
             );

@@ -11,6 +11,7 @@ export const SCHEDULE_END_MINUTES = 21 * 60;
 
 export const LESSON_OUT_OF_BOUNDS_MESSAGE =
   `Урок должен закончиться не позднее ${minutesToTime(SCHEDULE_END_MINUTES)}.`;
+const OUTDATED_DATABASE_MESSAGE = 'Сначала нужно обновить базу: выполни файл supabase/schema.sql в Supabase.';
 export const LESSON_CONFLICT_MESSAGE = 'В это время уже есть другой урок.';
 
 type LessonInterval = Pick<Lesson, 'id' | 'date' | 'time' | 'durationMinutes'>;
@@ -61,7 +62,7 @@ export function getLessonDraftError(draft: DraftLesson) {
   return null;
 }
 
-/** Translates the error codes raised by the database trigger; any other error gets the fallback text. */
+/** Explains an error the database gives a reason for; any other error gets the fallback text. */
 export function describeLessonSaveError(error: unknown, fallback: string) {
   const message = typeof error === 'object' && error !== null && 'message' in error
     ? String(error.message)
@@ -69,6 +70,8 @@ export function describeLessonSaveError(error: unknown, fallback: string) {
 
   if (message.includes('lesson_out_of_bounds')) return LESSON_OUT_OF_BOUNDS_MESSAGE;
   if (message.includes('lesson_time_conflict')) return LESSON_CONFLICT_MESSAGE;
+  // The site is published at once, while the database is updated by hand and can lag behind it.
+  if (message.includes('schema cache')) return OUTDATED_DATABASE_MESSAGE;
   return fallback;
 }
 

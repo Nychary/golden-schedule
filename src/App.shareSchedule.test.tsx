@@ -13,8 +13,8 @@ const authMocks = vi.hoisted(() => ({
 const storageMocks = vi.hoisted(() => ({
   loadLessons: vi.fn(),
   loadStudents: vi.fn(),
-  saveLessons: vi.fn(),
-  saveStudent: vi.fn(),
+  createLessons: vi.fn(),
+  createStudent: vi.fn(),
   removeLesson: vi.fn(),
   removeLessons: vi.fn(),
   removeStudent: vi.fn(),
@@ -52,8 +52,8 @@ vi.mock('./scheduleStorage', async (importOriginal) => {
     ...actual,
     loadLessons: storageMocks.loadLessons,
     loadStudents: storageMocks.loadStudents,
-    saveLessons: storageMocks.saveLessons,
-    saveStudent: storageMocks.saveStudent,
+    createLessons: storageMocks.createLessons,
+    createStudent: storageMocks.createStudent,
     removeLesson: storageMocks.removeLesson,
     removeLessons: storageMocks.removeLessons,
     removeStudent: storageMocks.removeStudent,
@@ -110,8 +110,8 @@ describe('public schedule sharing access', () => {
     });
     storageMocks.loadLessons.mockReset().mockResolvedValue([]);
     storageMocks.loadStudents.mockReset().mockResolvedValue([]);
-    storageMocks.saveLessons.mockReset().mockResolvedValue(undefined);
-    storageMocks.saveStudent.mockReset().mockResolvedValue(undefined);
+    storageMocks.createLessons.mockReset().mockResolvedValue(undefined);
+    storageMocks.createStudent.mockReset().mockResolvedValue(undefined);
     storageMocks.removeLesson.mockReset().mockResolvedValue(undefined);
     storageMocks.removeLessons.mockReset().mockResolvedValue(undefined);
     storageMocks.removeStudent.mockReset().mockResolvedValue(undefined);
@@ -164,8 +164,8 @@ describe('public schedule sharing access', () => {
 
     expect(document.body.querySelector('[role="dialog"][aria-label="Поделиться расписанием"]')).not.toBeNull();
     expect(shareMocks.getOrCreatePublicScheduleToken).toHaveBeenCalledOnce();
-    expect(storageMocks.saveLessons).not.toHaveBeenCalled();
-    expect(storageMocks.saveStudent).not.toHaveBeenCalled();
+    expect(storageMocks.createLessons).not.toHaveBeenCalled();
+    expect(storageMocks.createStudent).not.toHaveBeenCalled();
     expect(storageMocks.removeLesson).not.toHaveBeenCalled();
     expect(storageMocks.removeLessons).not.toHaveBeenCalled();
     expect(storageMocks.removeStudent).not.toHaveBeenCalled();

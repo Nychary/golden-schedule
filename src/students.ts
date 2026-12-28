@@ -34,6 +34,13 @@ export function normalizePrice(price: unknown) {
   return Number.isFinite(normalizedPrice) && normalizedPrice > 0 ? Math.round(normalizedPrice) : 0;
 }
 
+/** Finds students by the beginnings or parts of their names in any order; `е` also stands for `ё`. */
+export function matchesName(student: StudentName, query: string) {
+  const simplify = (text: string) => text.toLocaleLowerCase('ru').replace(/ё/g, 'е');
+  const name = simplify(formatStudentName(student));
+  return simplify(query).split(/\s+/).every((part) => name.includes(part));
+}
+
 export function sortStudents(students: Student[]) {
   return [...students].sort((first, second) => (
     first.subject.localeCompare(second.subject)

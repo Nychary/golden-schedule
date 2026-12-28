@@ -13,25 +13,31 @@ import {
 import {
   createLessonsFromDraft,
   findWeeklySeriesFrom,
+  getChangedFields,
   mergeLessonUpdates,
   sortLessons,
+  trimDraft,
   type LessonRepeatMode,
 } from './lessons';
 import { createOperationQueue, type OperationQueue } from './operationQueue';
 import {
+  createLessons,
+  createStudent,
   loadLessons,
   loadStudents,
+  MissingRecordError,
+  PartlySavedError,
   removeLesson,
   removeLessons,
   removeStudent,
-  saveLessons,
-  saveStudent,
+  restoreSchedule,
+  saveStudentPrice,
   scheduleStorageMode,
+  updateLessons,
 } from './scheduleStorage';
 import { normalizePrice, sortStudents } from './students';
-import type { DraftLesson, DraftStudent, Lesson, Student } from './types';
-
-export type LoadedSchedule = { lessons: Lesson[]; students: Student[] };
+import type { ScheduleContents } from './scheduleBackup';
+import type { DraftLesson, DraftStudent, Lesson, LessonChanges, LessonMarks, Student } from './types';
 
 /** The student dialog covers the page, so it repeats the messages about students. */
 type StatusTopic = 'schedule' | 'students';
@@ -58,8 +64,10 @@ export function useScheduleData() {
   const [sessionUserId, setSessionUserId] = useState<string | null>(null);
   const [accessLevel, setAccessLevel] = useState<AccessLevel>('readonly');
   const [lessons, setLessons] = useState<Lesson[]>([]);
+  /** Tells an empty schedule from one that has not arrived; a later failure keeps the lessons on screen. */
+  const [areLessonsLoaded, setAreLessonsLoaded] = useState(false);
   const [students, setStudents] = useState<Student[]>([]);
-  const [loadedSchedule, setLoadedSchedule] = useState<LoadedSchedule | null>(null);
+  const [loadedSchedule, setLoadedSchedule] = useState<ScheduleContents | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [status, setStatus] = useState<{ text: string; topic: StatusTopic }>({ text: '', topic: 'schedule' });
@@ -124,6 +132,7 @@ export function useScheduleData() {
     setSessionUserId(userId);
     setAccessLevel('readonly');
     setLessons([]);
+    setAreLessonsLoaded(false);
     setStudents([]);
     setLoadedSchedule(null);
     setIsLoading(false);
@@ -143,6 +152,7 @@ export function useScheduleData() {
       const loadedLessons = sortLessons(await loadLessons());
       if (generation === refreshGeneration.current) {
         setLessons(loadedLessons);
+        setAreLessonsLoaded(true);
       }
       return loadedLessons;
     } catch {
@@ -259,7 +269,7 @@ export function useScheduleData() {
     lessonQueue
       .enqueue(async () => {
         if (isCurrent()) {
-          await saveLessons(priceUpdates);
+          await updateLessons(priceUpdates);
         }
       })
       .catch(() => {
@@ -292,8 +302,16 @@ export function useScheduleData() {
       return isAuthorized();
     } catch (error) {
       if (isAuthorized()) {
+        const isAboutStudents = queue === studentQueue;
+        const mismatch = describeMismatch(error);
         rollback();
-        showStatus(describeError(error), queue === studentQueue ? 'students' : 'schedule');
+        showStatus(mismatch ?? describeError(error), isAboutStudents ? 'students' : 'schedule');
+        if (mismatch) {
+          // The page has just gone back to a state that is not the stored one.
+          void (isAboutStudents
+            ? loadStudentsForGeneration(beginRefresh())
+            : loadLessonsForGeneration(beginRefresh(), true));
+        }
       }
       return false;
     } finally {
@@ -327,55 +345,104 @@ export function useScheduleData() {
     });
   }
 
-  /** Starts saving and returns `null`, or returns the reason why the draft cannot be saved. */
-  function saveLessonDraft(draft: DraftLesson, repeatMode: LessonRepeatMode): string | null {
+  function changeStoredLessons(updates: LessonChanges[], failureMessage: string) {
+    return changeLessons(
+      mergeLessonUpdates(lessons, updates),
+      async () => {
+        const updatedIds = await updateLessons(updates);
+        if (updatedIds.length < updates.length) {
+          throw updatedIds.length ? new PartlySavedError() : new MissingRecordError();
+        }
+      },
+      (error) => describeLessonSaveError(error, failureMessage),
+    );
+  }
+
+  /**
+   * The price stays frozen only while a lesson remains paid: the current one is taken at the moment of
+   * the payment and again when the mark is removed.
+   */
+  function getCurrentPrice(lesson: Lesson, wasPaid: boolean) {
+    const isFrozen = wasPaid && lesson.isPaid;
+    return synchronizeUpcomingLessonPrice({ ...lesson, isPaid: isFrozen }, persistedStudents.current).basePriceKopecks;
+  }
+
+  /**
+   * Starts saving and returns `null`, or returns the reason why the draft cannot be saved. Only the
+   * difference from `original`, the lesson as the form received it, is written.
+   */
+  function saveLessonDraft(draft: DraftLesson, repeatMode: LessonRepeatMode, original: DraftLesson): string | null {
     const draftError = getLessonDraftError(draft);
     if (draftError) {
       return draftError;
     }
 
-    const now = new Date();
-    const lessonsToSave = createLessonsFromDraft(draft, repeatMode)
-      .map((lesson) => synchronizeUpcomingLessonPrice(lesson, persistedStudents.current, now));
-
-    if (!lessonsToSave.every(isLessonWithinSchedule)) {
-      return LESSON_OUT_OF_BOUNDS_MESSAGE;
+    if (draft.id) {
+      const storedLesson = lessons.find((lesson) => lesson.id === draft.id);
+      return storedLesson
+        ? changeLesson(storedLesson, getChangedFields(original, trimDraft(draft)), 'Не удалось сохранить урок. Попробуй еще раз.')
+        : 'Этого урока уже нет: его удалили на другом устройстве.';
     }
 
-    const conflicts = findLessonConflicts(lessonsToSave, lessons);
-    if (conflicts.length) {
-      const conflictingSlots = new Set(conflicts.map(({ date, time }) => `${formatNumericDate(date)} ${time}`));
-      return `Конфликт времени: ${[...conflictingSlots].join(', ')}.`;
+    const newLessons = createLessonsFromDraft(draft, repeatMode)
+      .map((lesson) => ({ ...lesson, basePriceKopecks: getCurrentPrice(lesson, false) }));
+    const placementError = getPlacementError(newLessons, lessons);
+    if (placementError) {
+      return placementError;
     }
 
-    const savedIds = new Set(lessonsToSave.map((lesson) => lesson.id));
     void changeLessons(
-      sortLessons([...lessons.filter((lesson) => !savedIds.has(lesson.id)), ...lessonsToSave]),
-      () => saveLessons(lessonsToSave),
+      sortLessons([...lessons, ...newLessons]),
+      () => createLessons(newLessons),
       (error) => describeLessonSaveError(error, 'Не удалось сохранить урок. Попробуй еще раз.'),
     );
     return null;
   }
 
+  /** Starts writing the changed fields and returns `null`, or returns why the lesson cannot be changed. */
+  function changeLesson(storedLesson: Lesson, changes: Partial<Lesson>, failureMessage: string): string | null {
+    const lesson = { ...storedLesson, ...changes };
+    const basePriceKopecks = getCurrentPrice(lesson, storedLesson.isPaid);
+    const update = {
+      id: storedLesson.id,
+      ...changes,
+      ...(basePriceKopecks !== storedLesson.basePriceKopecks && { basePriceKopecks }),
+    };
+
+    // An old lesson may break today's rules. That must not get in the way of a note or a mark.
+    const isMoved = 'date' in changes || 'time' in changes || 'durationMinutes' in changes;
+    const placementError = isMoved ? getPlacementError([lesson], lessons) : null;
+    if (placementError) {
+      return placementError;
+    }
+    if (Object.keys(update).length > 1) {
+      void changeStoredLessons([update], failureMessage);
+    }
+    return null;
+  }
+
+  /** Returns `false` and explains why when the lesson cannot be there. */
   function moveLesson(lesson: Lesson, date: string, time: string) {
     if (lesson.date === date && lesson.time === time) {
-      return;
+      return true;
     }
 
-    const movedLesson = synchronizeUpcomingLessonPrice({ ...lesson, date, time }, persistedStudents.current);
-    if (!isLessonWithinSchedule(movedLesson)) {
-      showStatus(LESSON_OUT_OF_BOUNDS_MESSAGE);
-      return;
+    const problem = changeLesson(lesson, { date, time }, 'Не удалось перенести урок. Попробуй еще раз.');
+    if (problem) {
+      showStatus(problem);
     }
-    if (findLessonConflicts([movedLesson], lessons).length) {
-      showStatus(LESSON_CONFLICT_MESSAGE);
-      return;
-    }
+    return !problem;
+  }
 
-    void changeLessons(
-      mergeLessonUpdates(lessons, [movedLesson]),
-      () => saveLessons([movedLesson]),
-      (error) => describeLessonSaveError(error, 'Не удалось перенести урок. Попробуй еще раз.'),
+  function markLessons(markedLessons: Lesson[], marks: LessonMarks) {
+    void changeStoredLessons(
+      markedLessons.map((lesson) => {
+        // What was on the screen is what has been paid, even if a new price is still being written.
+        const price = marks.isPaid ? lesson.basePriceKopecks : getCurrentPrice({ ...lesson, ...marks }, lesson.isPaid);
+        const isPriceWritten = marks.isPaid || price !== lesson.basePriceKopecks;
+        return { id: lesson.id, ...marks, ...(isPriceWritten && { basePriceKopecks: price }) };
+      }),
+      'Не удалось сохранить отметку. Попробуй еще раз.',
     );
   }
 
@@ -429,7 +496,7 @@ export function useScheduleData() {
     return runMutation({
       queue: studentQueue,
       persist: async (isAuthorized) => {
-        await saveStudent(student);
+        await createStudent(student);
         if (isAuthorized()) {
           persistedStudents.current = sortStudents([...persistedStudents.current, student]);
           await loadStudentsForGeneration(beginRefresh());
@@ -452,7 +519,7 @@ export function useScheduleData() {
     void runMutation({
       queue: studentQueue,
       persist: async (isAuthorized) => {
-        await saveStudent(updatedStudent);
+        await saveStudentPrice(student.id, updatedStudent.pricePerLesson);
         if (!isAuthorized()) {
           return;
         }
@@ -487,7 +554,7 @@ export function useScheduleData() {
         }
 
         setLessons((visibleLessons) => mergeLessonUpdates(visibleLessons, priceUpdates));
-        await saveLessons(priceUpdates);
+        await updateLessons(priceUpdates);
       });
     } catch {
       if (isAuthorized()) {
@@ -516,15 +583,38 @@ export function useScheduleData() {
   }
 
   /** Reads everything that is stored, once pending changes are written. Rejects rather than return a part. */
-  async function loadStoredSchedule(): Promise<LoadedSchedule> {
+  async function loadStoredSchedule(): Promise<ScheduleContents> {
     await Promise.all([lessonQueue.drain(), studentQueue.drain()]);
     const [storedLessons, storedStudents] = await Promise.all([loadLessons(), loadStudents()]);
     return { lessons: storedLessons, students: storedStudents };
   }
 
+  /**
+   * Replaces everything that is stored. Rejects when this was refused or when its result is unknown, so
+   * the page reads the schedule again in any case.
+   */
+  async function replaceStoredSchedule(contents: ScheduleContents) {
+    const isAuthorized = captureAuthorization();
+    beginMutation();
+    setIsSaving(true);
+    try {
+      // In this order, because a price change holds the queue of students while it waits for the lessons.
+      await studentQueue.enqueue(() => lessonQueue.enqueue(async () => {
+        if (!isAuthorized()) {
+          throw new Error('The session has changed.');
+        }
+        await restoreSchedule(contents);
+      }));
+    } finally {
+      setIsSaving(false);
+      await refreshAll();
+    }
+  }
+
   return {
     sessionUserId,
     isEditor,
+    areLessonsLoaded,
     lessons,
     students,
     isLoading,
@@ -535,14 +625,44 @@ export function useScheduleData() {
     showStatus,
     refreshAll,
     loadStoredSchedule,
+    replaceStoredSchedule,
     saveLessonDraft,
     moveLesson,
+    markLessons,
     deleteLesson,
     deleteLessonSeries,
     addStudent,
     updateStudentPrice,
     deleteStudent,
   };
+}
+
+/** Explains an error after which the stored data differ from what the page remembers, or returns `null`. */
+function describeMismatch(error: unknown) {
+  if (error instanceof PartlySavedError) {
+    return 'Сохранилась только часть изменений. Проверь расписание и повтори.';
+  }
+  // The database answers the same when a record is gone and when the rights are.
+  return error instanceof MissingRecordError
+    ? 'Изменение не сохранено: запись удалили на другом устройстве или у тебя больше нет прав на неё.'
+    : null;
+}
+
+/** Explains why lessons cannot take their places, or returns `null`. */
+function getPlacementError(candidates: Lesson[], lessons: Lesson[]) {
+  if (!candidates.every(isLessonWithinSchedule)) {
+    return LESSON_OUT_OF_BOUNDS_MESSAGE;
+  }
+
+  const conflicts = findLessonConflicts(candidates, lessons);
+  if (!conflicts.length) {
+    return null;
+  }
+  if (candidates.length === 1) {
+    return LESSON_CONFLICT_MESSAGE;
+  }
+  const conflictingSlots = new Set(conflicts.map(({ date, time }) => `${formatNumericDate(date)} ${time}`));
+  return `Конфликт времени: ${[...conflictingSlots].join(', ')}.`;
 }
 
 export type ScheduleData = ReturnType<typeof useScheduleData>;

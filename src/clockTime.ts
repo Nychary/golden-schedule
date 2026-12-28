@@ -14,6 +14,10 @@ export function composeTime(hour: string, minutes: string) {
   return `${hour}:${minutes}`;
 }
 
+export function isValidTime(time: string) {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+}
+
 export function timeToMinutes(time: string) {
   return Number(getHourPart(time)) * MINUTES_IN_HOUR + Number(getMinutePart(time));
 }
