@@ -9,6 +9,8 @@
 const DAYS_IN_WEEK = 7;
 
 const weekdayFormatter = createFormatter({ weekday: 'short' });
+const fullWeekdayFormatter = createFormatter({ weekday: 'long' });
+const monthFormatter = createFormatter({ month: 'long' });
 const dayMonthFormatter = createFormatter({ day: '2-digit', month: '2-digit' });
 const numericDateFormatter = createFormatter({ day: '2-digit', month: '2-digit', year: 'numeric' });
 const longDateFormatter = createFormatter({ day: 'numeric', month: 'long', year: 'numeric' });
@@ -67,6 +69,26 @@ export function isSameWeekday(first: string, second: string) {
 /** `пн` */
 export function formatWeekday(isoDate: string) {
   return weekdayFormatter.format(parseIsoDate(isoDate));
+}
+
+/** `понедельник` */
+export function formatFullWeekday(isoDate: string) {
+  return fullWeekdayFormatter.format(parseIsoDate(isoDate));
+}
+
+/** `август` */
+export function formatMonth(isoDate: string) {
+  return monthFormatter.format(parseIsoDate(isoDate));
+}
+
+/** The number of the day in its month: `10`. */
+export function getDayOfMonth(isoDate: string) {
+  return parseIsoDate(isoDate).getUTCDate();
+}
+
+/** Whether both dates belong to the same month of the same year. */
+export function isSameMonth(first: string, second: string) {
+  return first.slice(0, 'YYYY-MM'.length) === second.slice(0, 'YYYY-MM'.length);
 }
 
 /** `10.08` */

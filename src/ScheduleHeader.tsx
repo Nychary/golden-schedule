@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Download, LogOut, Share2, Users } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, LogOut, Palette, Share2, Users } from 'lucide-react';
 import { BrandName } from './BrandName';
 import type { Theme } from './theme';
 import { ThemeToggle } from './ThemeToggle';
@@ -10,6 +10,7 @@ export type ScheduleHeaderProps = {
   onShare: () => void;
   onBackUp: () => void;
   onToggleTheme: () => void;
+  onChooseTheme: () => void;
   onTogglePrices: () => void;
   onManageStudents: () => void;
   onLogOut: () => void;
@@ -25,6 +26,7 @@ export function ScheduleHeader({
   onShare,
   onBackUp,
   onToggleTheme,
+  onChooseTheme,
   onTogglePrices,
   onManageStudents,
   onLogOut,
@@ -51,7 +53,10 @@ export function ScheduleHeader({
             </button>
           </>
         )}
-        <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+        <button type="button" className="icon-button" onClick={onChooseTheme} title="Выбрать тему">
+          <Palette size={18} />
+        </button>
+        {isEditor && <ThemeToggle theme={theme} onToggle={onToggleTheme} />}
         <button
           type="button"
           className="price-toggle-button"

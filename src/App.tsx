@@ -6,34 +6,43 @@ import { LessonEditor } from './LessonEditor';
 import { createEmptyLesson } from './lessons';
 import { LoginScreen, SessionCheckScreen } from './LoginScreen';
 import { ScheduleHeader } from './ScheduleHeader';
+import { persistView, readStoredView, SCHEDULE_VIEWS } from './scheduleView';
+import { ScheduleViews } from './ScheduleViews';
+import { SegmentedControl } from './SegmentedControl';
 import { ShareScheduleDialog } from './ShareScheduleDialog';
 import { StudentManager } from './StudentManager';
-import { applyTheme, getNextTheme, persistTheme, readStoredTheme, type Theme } from './theme';
+import { applyTheme, DEFAULT_THEME, getDayTheme, getNextTheme, persistTheme, readStoredTheme, type Theme } from './theme';
+import { ThemeDialog } from './ThemeDialog';
 import type { DraftLesson } from './types';
 import { useAuth } from './useAuth';
 import { useScheduleData, type ScheduleData } from './useScheduleData';
-import { WeekCalendar } from './WeekCalendar';
 import { WeekSummary } from './WeekSummary';
 import { WorkspaceFrame } from './WorkspaceFrame';
 
 /** The private application: decides between the login screen and the schedule of the signed-in user. */
 export function App() {
-  const [theme, setTheme] = useState<Theme>(() => readStoredTheme());
+  const [chosenTheme, setChosenTheme] = useState<Theme>(() => readStoredTheme());
   const schedule = useScheduleData();
+  // A night theme waits until the server confirms the role, so nobody but the tutor sees it even for a moment.
+  const theme = schedule.isEditor ? chosenTheme : getDayTheme(chosenTheme);
   const { isAuthLoading, logIn, logOut } = useAuth(schedule.startSession);
-  const toggleTheme = () => setTheme(getNextTheme);
 
   useEffect(() => {
     applyTheme(theme);
-    persistTheme(theme);
+    // The public page can open in the same tab, and it is always light.
+    return () => applyTheme(DEFAULT_THEME);
   }, [theme]);
+
+  useEffect(() => {
+    persistTheme(chosenTheme);
+  }, [chosenTheme]);
 
   if (isAuthLoading) {
     return <SessionCheckScreen />;
   }
 
   if (!schedule.sessionUserId) {
-    return <LoginScreen theme={theme} onToggleTheme={toggleTheme} onLogIn={logIn} />;
+    return <LoginScreen theme={theme} onLogIn={logIn} />;
   }
 
   async function leaveSchedule() {
@@ -49,7 +58,7 @@ export function App() {
       key={schedule.sessionUserId}
       schedule={schedule}
       theme={theme}
-      onToggleTheme={toggleTheme}
+      onChangeTheme={setChosenTheme}
       onLogOut={() => void leaveSchedule()}
     />
   );
@@ -58,20 +67,25 @@ export function App() {
 type ScheduleWorkspaceProps = {
   schedule: ScheduleData;
   theme: Theme;
-  onToggleTheme: () => void;
+  onChangeTheme: (theme: Theme) => void;
   onLogOut: () => void;
 };
 
-function ScheduleWorkspace({ schedule, theme, onToggleTheme, onLogOut }: ScheduleWorkspaceProps) {
-  const [weekStart, setWeekStart] = useState(() => startOfWeek(getTodayIso()));
+function ScheduleWorkspace({ schedule, theme, onChangeTheme, onLogOut }: ScheduleWorkspaceProps) {
+  const [view, setView] = useState(() => readStoredView());
+  /** The day of the one-day view; the other views show its whole week. */
+  const [selectedDay, setSelectedDay] = useState(getTodayIso);
   const [showPrices, setShowPrices] = useState(false);
   const [draft, setDraft] = useState<DraftLesson | null>(null);
   const [isStudentManagerOpen, setIsStudentManagerOpen] = useState(false);
   const [isShareDialogOpen, setIsShareDialogOpen] = useState(false);
   const [isBackupDialogOpen, setIsBackupDialogOpen] = useState(false);
-  const weekDays = useMemo(() => getWeekDays(weekStart), [weekStart]);
-  const { isEditor, isLoading, isSaving, lessons, statusMessage, students } = schedule;
+  const [isThemeDialogOpen, setIsThemeDialogOpen] = useState(false);
+  const weekDays = useMemo(() => getWeekDays(startOfWeek(selectedDay)), [selectedDay]);
+  const { isEditor, isSaving, lessons, statusMessage, students } = schedule;
   const character = CHARACTER_ARTWORK[theme];
+
+  useEffect(() => persistView(view), [view]);
 
   return (
     <WorkspaceFrame
@@ -89,28 +103,35 @@ function ScheduleWorkspace({ schedule, theme, onToggleTheme, onLogOut }: Schedul
               showPrices={showPrices}
               onShare={() => setIsShareDialogOpen(true)}
               onBackUp={() => setIsBackupDialogOpen(true)}
-              onToggleTheme={onToggleTheme}
+              onChooseTheme={() => setIsThemeDialogOpen(true)}
+              onToggleTheme={() => onChangeTheme(getNextTheme(theme))}
               onTogglePrices={() => setShowPrices((isShown) => !isShown)}
               onManageStudents={() => setIsStudentManagerOpen(true)}
               onLogOut={onLogOut}
-              onPreviousWeek={() => setWeekStart(addWeeks(weekStart, -1))}
-              onCurrentWeek={() => setWeekStart(startOfWeek(getTodayIso()))}
-              onNextWeek={() => setWeekStart(addWeeks(weekStart, 1))}
+              onPreviousWeek={() => setSelectedDay(addWeeks(selectedDay, -1))}
+              onCurrentWeek={() => setSelectedDay(getTodayIso())}
+              onNextWeek={() => setSelectedDay(addWeeks(selectedDay, 1))}
             />
             <WeekSummary
               weekDays={weekDays}
               lessons={lessons}
               showPrices={showPrices}
               onRefresh={() => void schedule.refreshAll()}
-            />
+            >
+              <SegmentedControl legend="Вид расписания" name="view" options={SCHEDULE_VIEWS} value={view} onChange={setView} />
+            </WeekSummary>
             {statusMessage && <p className="status-message" role="status">{statusMessage}</p>}
-            <WeekCalendar
+            <ScheduleViews
+              view={view}
               weekDays={weekDays}
+              selectedDay={selectedDay}
               lessons={lessons}
               isEditor={isEditor}
-              isLoading={isLoading}
-              isSaving={isSaving}
+              isLoading={schedule.isLoading}
+              areLessonsLoaded={schedule.areLessonsLoaded}
+              isBusy={schedule.isLoading || isSaving}
               showPrices={showPrices}
+              onSelectDay={setSelectedDay}
               onCreateLesson={(date, time) => setDraft(createEmptyLesson(date, time))}
               onEditLesson={setDraft}
               onMoveLesson={schedule.moveLesson}
@@ -131,6 +152,9 @@ function ScheduleWorkspace({ schedule, theme, onToggleTheme, onLogOut }: Schedul
           onManageStudents={() => setIsStudentManagerOpen(true)}
           onClose={() => setDraft(null)}
         />
+      )}
+      {isThemeDialogOpen && (
+        <ThemeDialog theme={theme} hasNightThemes={isEditor} onChange={onChangeTheme} onClose={() => setIsThemeDialogOpen(false)} />
       )}
       {isStudentManagerOpen && (
         <StudentManager

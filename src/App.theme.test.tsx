@@ -52,6 +52,7 @@ vi.mock('./accessControl', async (importOriginal) => {
   };
 });
 
+import type { AccessLevel } from './accessControl';
 import { App } from './App';
 import {
   CHARACTER_VISIBLE_LEFT_RATIO,
@@ -96,7 +97,7 @@ describe('application theme integration', () => {
     vi.restoreAllMocks();
   });
 
-  it('switches the login theme, artwork, accessible action, and saved preference', async () => {
+  it('shows the day theme on the login screen, even in the browser of a tutor who prefers the night one', async () => {
     authMocks.getSession.mockResolvedValue({ data: { session: null } });
 
     localStorage.setItem('golden-schedule-theme', 'dark');
@@ -104,22 +105,60 @@ describe('application theme integration', () => {
       root.render(<App />);
     });
 
-    expect(document.documentElement.dataset.theme).toBe('dark');
-    expect(container.querySelector<HTMLImageElement>('.login-character img')?.src)
-      .toContain('ultimate-dark.webp');
-
-    const toggle = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Включить светлую тему"]',
-    );
-    expect(toggle).not.toBeNull();
-
-    await act(async () => toggle?.click());
-
     expect(document.documentElement.dataset.theme).toBe('light');
-    expect(localStorage.getItem('golden-schedule-theme')).toBe('light');
-    expect(toggle?.getAttribute('aria-label')).toBe('Включить тёмную тему');
     expect(container.querySelector<HTMLImageElement>('.login-character img')?.src)
       .toContain('ultimate.webp');
+    expect(container.querySelector('.theme-toggle')).toBeNull();
+    expect(localStorage.getItem('golden-schedule-theme')).toBe('dark');
+  });
+
+  it('waits for the role of an editor before it shows a night theme', async () => {
+    let confirmRole: (accessLevel: AccessLevel) => void = () => undefined;
+    accessMocks.loadCurrentAccessLevel.mockReturnValue(new Promise<AccessLevel>((resolve) => {
+      confirmRole = resolve;
+    }));
+    authMocks.getSession.mockResolvedValue({ data: { session: { user: { id: 'user-1' } } } });
+    localStorage.setItem('golden-schedule-theme', 'lanterns');
+
+    await act(async () => {
+      root.render(<App />);
+    });
+    expect(document.documentElement.dataset.theme).toBe('jade');
+
+    await act(async () => confirmRole('editor'));
+    expect(document.documentElement.dataset.theme).toBe('lanterns');
+  });
+
+  it('leaves the light theme behind when the public page takes the place of the application', async () => {
+    authMocks.getSession.mockResolvedValue({ data: { session: { user: { id: 'user-1' } } } });
+    localStorage.setItem('golden-schedule-theme', 'lanterns');
+    await act(async () => {
+      root.render(<App />);
+    });
+    expect(document.documentElement.dataset.theme).toBe('lanterns');
+
+    await act(async () => root.render(null));
+
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(localStorage.getItem('golden-schedule-theme')).toBe('lanterns');
+  });
+
+  it('offers only the day themes to a reader', async () => {
+    accessMocks.loadCurrentAccessLevel.mockResolvedValue('readonly');
+    authMocks.getSession.mockResolvedValue({ data: { session: { user: { id: 'user-1' } } } });
+    localStorage.setItem('golden-schedule-theme', 'dark');
+
+    await act(async () => {
+      root.render(<App />);
+    });
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(container.querySelector<HTMLImageElement>('.workspace-character img')?.src)
+      .toContain('ultimate.webp');
+    expect(container.querySelector('.theme-toggle')).toBeNull();
+
+    await act(async () => container.querySelector<HTMLButtonElement>('[title="Выбрать тему"]')?.click());
+    const themes = [...document.body.querySelectorAll<HTMLInputElement>('input[name="theme"]')];
+    expect(themes.map((input) => input.value)).toEqual(['light', 'jade']);
   });
 
   it('switches authenticated presentation without reloading data or geometry', async () => {

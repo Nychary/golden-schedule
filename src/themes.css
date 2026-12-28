@@ -1,0 +1,328 @@
+/*
+ * "Jade" is a light theme on a deep green page, "Lanterns" is its night counterpart. Both draw a
+ * landscape behind the header, so the header text lies on the page and not on a panel; its colors
+ * are the --scene-* variables. Every other variable has the same meaning as in styles.css.
+ */
+:root[data-theme='jade'] {
+  color-scheme: light;
+  --display-font: 'Philosopher', Georgia, serif;
+  --scene-text: #ffffff;
+  --scene-accent: #f4d27c;
+  --scene-control: #0c3b35;
+  --scene-control-hover: #1b6156;
+  --scene-control-border: #5b9c8f;
+  --page-background: #0c3b35;
+  --surface-panel: #ffffff;
+  --surface-login: #ffffff;
+  --surface-panel-strong: #ffffff;
+  --surface-toolbar: rgba(255, 255, 255, 0.9);
+  --surface-control: #e3f1ec;
+  --surface-control-hover: #cfe6dd;
+  --surface-field: #ffffff;
+  --surface-disabled: #e5ebe8;
+  --surface-subtle: #f3faf7;
+  --surface-group: #f3faf7;
+  --surface-segmented: #e3f1ec;
+  --surface-student-input: #ffffff;
+  --surface-item: #ffffff;
+  --text-primary: #10231f;
+  --text-heading: #0c3b35;
+  --text-secondary: #2f5048;
+  --text-muted: #3f6059;
+  --text-disabled: #5e736c;
+  --text-accent: #175a50;
+  --accent-muted: #2c7a6b;
+  --text-on-accent: #2d1e00;
+  --border-default: #a9c9bf;
+  --border-disabled: #c2cfca;
+  --border-panel: #d3e2dc;
+  --border-soft: #d3e2dc;
+  --border-softer: #dfeae5;
+  --border-input-subtle: #a9c9bf;
+  --border-item: #d3e2dc;
+  --border-empty: #8fb5a9;
+  --border-strong: #8fb5a9;
+  --border-accent: #b98200;
+  --focus-ring: #b98200;
+  --shadow-panel: 0 18px 45px rgba(4, 26, 22, 0.28);
+  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  --shadow-card: 0 4px 10px rgba(4, 26, 22, 0.14);
+  --shadow-accent: 0 4px 10px rgba(4, 26, 22, 0.16);
+  --shadow-character: drop-shadow(0 20px 22px rgba(4, 26, 22, 0.5));
+  --accent-background: #f4c64f;
+  --danger-text: #a3321f;
+  --danger-border: rgba(163, 50, 31, 0.45);
+  --danger-background: rgba(163, 50, 31, 0.08);
+  --error-border: rgba(163, 50, 31, 0.45);
+  --error-background: #fdf0ec;
+  --error-text: #a3321f;
+  --status-background: #fff6dc;
+  --status-text: #5c4300;
+  --storage-border: #5b9c8f;
+  --storage-background: #0c3b35;
+  --storage-text: #f4d27c;
+  --storage-online-border: #5b9c8f;
+  --storage-online-background: #0c3b35;
+  --storage-online-text: #f4d27c;
+  --calendar-background: #ffffff;
+  --calendar-header: #e3f1ec;
+  --calendar-header-border: #c4dcd3;
+  --calendar-time-border: #d3e2dc;
+  --calendar-day-border: #c4dcd3;
+  --calendar-row-border: #d3e2dc;
+  --calendar-time-text: #3f6059;
+  --calendar-time-heading: #0c3b35;
+  --calendar-day-text: #0c3b35;
+  --calendar-day-date: #2f5048;
+  --calendar-grid: #d3e2dc;
+  --calendar-slot-hover: rgba(191, 227, 214, 0.4);
+  --lesson-english-background: #bfe3d6;
+  --lesson-english-border: #8cc4b1;
+  --lesson-english-accent: #2c7a6b;
+  --lesson-physics-background: #f4c64f;
+  --lesson-physics-border: #d3a326;
+  --lesson-physics-accent: #a87600;
+  --lesson-card-background: #ffffff;
+  --lesson-card-label: #4a3300;
+  --lesson-card-text: #10231f;
+  --lesson-card-secondary: #2c3a30;
+  --lesson-card-price: #2d1e00;
+  --lesson-english-label: #07302a;
+  --segmented-label: #2f5048;
+  --link-text: #175a50;
+  --link-hover: #0c3b35;
+  --modal-backdrop: rgba(4, 26, 22, 0.62);
+}
+
+:root[data-theme='lanterns'] {
+  color-scheme: dark;
+  --display-font: 'Yeseva One', Georgia, serif;
+  --scene-text: #fdf3f0;
+  --scene-accent: #ffd27a;
+  --scene-control: #1b1033;
+  --scene-control-hover: #38245f;
+  --scene-control-border: #6f56a0;
+  --page-background: #150c29;
+  --surface-panel: #241640;
+  --surface-login: #241640;
+  --surface-panel-strong: #241640;
+  --surface-toolbar: rgba(36, 22, 64, 0.92);
+  --surface-control: #38245f;
+  --surface-control-hover: #4a3279;
+  --surface-field: #1b1033;
+  --surface-disabled: #2c2044;
+  --surface-subtle: #1f1338;
+  --surface-group: #1f1338;
+  --surface-segmented: #1b1033;
+  --surface-student-input: #1b1033;
+  --surface-item: #2c1c4d;
+  --text-primary: #fdf3f0;
+  --text-heading: #ffffff;
+  --text-secondary: #ddd0f0;
+  --text-muted: #c9b8e6;
+  --text-disabled: #a294bd;
+  --text-accent: #ffd27a;
+  --accent-muted: #ffd27a;
+  --text-on-accent: #2f1d00;
+  --border-default: #6f56a0;
+  --border-disabled: #4a3a6b;
+  --border-panel: #3c2a5f;
+  --border-soft: #3c2a5f;
+  --border-softer: #3c2a5f;
+  --border-input-subtle: #6f56a0;
+  --border-item: #3c2a5f;
+  --border-empty: #6f56a0;
+  --border-strong: #6f56a0;
+  --border-accent: #ffd27a;
+  --focus-ring: #ffd27a;
+  --shadow-panel: 0 18px 45px rgba(7, 3, 18, 0.5);
+  --shadow-inset: inset 0 1px 0 rgba(253, 243, 240, 0.06);
+  --shadow-card: 0 4px 12px rgba(7, 3, 18, 0.4);
+  --shadow-accent: 0 4px 12px rgba(7, 3, 18, 0.4);
+  --shadow-character: drop-shadow(0 20px 24px rgba(7, 3, 18, 0.6));
+  --accent-background: #ffd27a;
+  --danger-text: #ff9d8f;
+  --danger-border: rgba(255, 157, 143, 0.55);
+  --danger-background: rgba(255, 157, 143, 0.1);
+  --error-border: rgba(255, 157, 143, 0.55);
+  --error-background: rgba(255, 157, 143, 0.1);
+  --error-text: #ff9d8f;
+  --status-background: #38245f;
+  --status-text: #ffd27a;
+  --storage-border: #6f56a0;
+  --storage-background: #1b1033;
+  --storage-text: #ffd27a;
+  --storage-online-border: #6f56a0;
+  --storage-online-background: #1b1033;
+  --storage-online-text: #ffd27a;
+  --calendar-background: #241640;
+  --calendar-header: #38245f;
+  --calendar-header-border: #6f56a0;
+  --calendar-time-border: #3c2a5f;
+  --calendar-day-border: #4a3a6b;
+  --calendar-row-border: #3c2a5f;
+  --calendar-time-text: #c9b8e6;
+  --calendar-time-heading: #ffd27a;
+  --calendar-day-text: #fdf3f0;
+  --calendar-day-date: #ddd0f0;
+  --calendar-grid: #3c2a5f;
+  --calendar-slot-hover: rgba(111, 86, 160, 0.28);
+  --lesson-english-background: #f59aa9;
+  --lesson-english-border: #f59aa9;
+  --lesson-english-accent: #b8475f;
+  --lesson-physics-background: #ffd27a;
+  --lesson-physics-border: #ffd27a;
+  --lesson-physics-accent: #c98a1e;
+  --lesson-card-background: #2c1c4d;
+  --lesson-card-label: #4a2f00;
+  --lesson-card-text: #2a0f1a;
+  --lesson-card-secondary: #3d2216;
+  --lesson-card-price: #33101b;
+  --lesson-english-label: #33101b;
+  --segmented-label: #ddd0f0;
+  --link-text: #ffd27a;
+  --link-hover: #ffffff;
+  --modal-backdrop: rgba(7, 3, 18, 0.7);
+}
+
+:root:is([data-theme='jade'], [data-theme='lanterns']) {
+  --page-overlay: none;
+  --shadow-control-inset: none;
+  --calendar-slot: transparent;
+  --calendar-art-horizontal: none;
+  --calendar-art-vertical: none;
+  --calendar-art-radial: none;
+  --calendar-art-base: none;
+  --calendar-art-opacity: 0;
+  --calendar-art-filter: none;
+  font-family: 'Golos Text', 'Segoe UI', sans-serif;
+
+  /* The landscape scrolls away with the header and melts into the page color at its lower edge. */
+  body::before {
+    position: absolute;
+    /* Below the content: unlike the translucent overlay of the golden themes, it would hide the login form. */
+    z-index: -1;
+    inset: 0 0 auto;
+    height: clamp(280px, 28vw, 520px);
+  }
+
+  .hero-copy,
+  .calendar-toolbar {
+    border-color: transparent;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+
+  .hero-copy {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    padding: 14px 4px;
+  }
+
+  .hero-copy .eyebrow {
+    color: var(--scene-accent);
+    font-size: 16px;
+    text-transform: none;
+  }
+
+  .hero-line {
+    max-width: 620px;
+    color: var(--scene-text);
+    font-family: var(--display-font);
+    font-size: 30px;
+    font-weight: 700;
+    line-height: 1.1;
+    text-align: left;
+  }
+
+  .week-controls {
+    align-self: start;
+    padding-top: 14px;
+  }
+
+  .topbar .icon-button,
+  .topbar .price-toggle-button,
+  .calendar-toolbar .icon-button {
+    border-color: var(--scene-control-border);
+    background: var(--scene-control);
+    color: var(--scene-text);
+  }
+
+  .topbar .icon-button:hover,
+  .topbar .price-toggle-button:hover,
+  .calendar-toolbar .icon-button:hover {
+    background: var(--scene-control-hover);
+  }
+
+  .topbar .today-button {
+    border-color: transparent;
+    background: var(--accent-background);
+    color: var(--text-on-accent);
+  }
+
+  .calendar-toolbar {
+    padding: 9px 4px;
+    color: var(--scene-text);
+  }
+
+  .calendar-toolbar strong {
+    color: var(--scene-text);
+    font-family: var(--display-font);
+    font-size: 24px;
+  }
+
+  .login-copy h1 {
+    font-family: var(--display-font);
+  }
+
+  /* Golos Text is wider than the font of the golden themes; the subject and time still share a line. */
+  .calendar .lesson-card span {
+    font-size: 11px;
+  }
+}
+
+:root[data-theme='jade'] body::before {
+  background: url('./assets/jade-mountains.svg') top center / cover no-repeat;
+}
+
+:root[data-theme='lanterns'] body::before {
+  background: url('./assets/lantern-night.svg') top center / cover no-repeat;
+}
+
+@media (max-width: 900px) {
+  /* The slogan and the landscape shift apart, so the sun and the lanterns stay beside the text. */
+  :root:is([data-theme='jade'], [data-theme='lanterns']) {
+    body::before {
+      background-position-x: min(0px, calc(100vw - 651px));
+    }
+
+    .hero-line {
+      max-width: 440px;
+    }
+  }
+}
+
+@media (min-width: 901px) {
+  :root:is([data-theme='jade'], [data-theme='lanterns']) {
+    .topbar {
+      min-height: 150px;
+    }
+
+    .hero-line {
+      font-size: 42px;
+    }
+
+    /* The taller header takes this height from the rows, so Sunday still fits on the screen. */
+    .week-row:not(.week-rows-header) {
+      height: 104px;
+    }
+
+    .lesson-card.week-row-lesson {
+      top: 3px;
+      bottom: 3px;
+      padding: 6px 6px 2px;
+    }
+  }
+}

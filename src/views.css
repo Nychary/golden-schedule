@@ -1,0 +1,487 @@
+/* The switch of the views stands in the line of totals and must not make that line taller. */
+.calendar-toolbar .choice-fieldset legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.calendar-toolbar .segmented-control {
+  grid-template-columns: repeat(4, auto);
+  padding: 3px;
+}
+
+.calendar-toolbar .segmented-control label {
+  min-height: 28px;
+  padding: 0 14px;
+}
+
+.view-panel,
+.week-rows,
+.day-strip {
+  border: 1px solid var(--border-panel);
+  border-radius: 8px;
+  box-shadow: var(--shadow-panel), var(--shadow-inset);
+}
+
+.view-panel {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  background: var(--surface-panel);
+  color: var(--text-secondary);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.view-panel h2 {
+  color: var(--text-heading);
+  font-size: 1.3em;
+}
+
+.view-panel h2::first-letter {
+  text-transform: uppercase;
+}
+
+.view-panel .primary-button {
+  justify-self: start;
+}
+
+/* Week in rows */
+
+.week-rows {
+  overflow-x: auto;
+  background: var(--calendar-background);
+}
+
+.week-row {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr) 132px;
+  min-width: 1240px;
+  height: 116px;
+  border-top: 1px solid var(--calendar-row-border);
+  background: var(--calendar-slot);
+}
+
+.week-row.is-today {
+  background: var(--calendar-slot-hover);
+}
+
+.week-rows-header {
+  height: 46px;
+  border-top: 0;
+  background: var(--calendar-header);
+  color: var(--calendar-day-text);
+  font-weight: 800;
+}
+
+.week-row-day {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 14px;
+  border-right: 1px solid var(--calendar-time-border);
+  color: var(--calendar-time-text);
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.week-row-day strong {
+  min-width: 44px;
+  color: var(--text-heading);
+  font-size: 34px;
+  line-height: 1;
+}
+
+.week-rows-header .week-row-day,
+.week-rows-header .week-row-total {
+  color: var(--calendar-time-heading);
+  font-size: 15px;
+}
+
+.week-row-hours {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-items: center;
+}
+
+.week-row-track {
+  position: relative;
+  background: linear-gradient(90deg, var(--calendar-grid) 1px, transparent 1px) 0 0 / calc(100% / 12) 100%;
+}
+
+.week-row-slot {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  font-size: 22px;
+}
+
+/* Otherwise every free hour turns grey with a plus for the moment of each save. */
+.week-row .week-row-slot:disabled {
+  background: transparent;
+  color: transparent;
+}
+
+.week-row-slot:hover,
+.week-row-slot:focus-visible {
+  background: var(--calendar-slot-hover);
+  color: var(--accent-muted);
+  outline: none;
+}
+
+.lesson-card.week-row-lesson {
+  top: 6px;
+  right: auto;
+  bottom: 6px;
+  display: flex;
+  height: auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding: 8px 6px 4px;
+}
+
+/* A long name keeps two lines, the tooltip shows all of it. */
+.lesson-card.week-row-lesson strong {
+  display: -webkit-box;
+  flex-shrink: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 16px;
+  line-height: 1.15;
+}
+
+.lesson-card.week-row-lesson span,
+.lesson-card.week-row-lesson small {
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.week-row-lesson[role='button'] {
+  cursor: pointer;
+}
+
+.week-row-lesson:focus-visible,
+.timeline-lesson:focus-visible,
+.timeline-window:focus-visible,
+.day-strip button:focus-visible {
+  outline: 3px solid var(--border-accent);
+  outline-offset: 1px;
+}
+
+.week-row-now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  padding-left: 5px;
+  border-left: 3px solid var(--danger-text);
+  color: var(--danger-text);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+  pointer-events: none;
+}
+
+.week-row-total {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-right: 14px;
+  color: var(--text-secondary);
+  font-size: 15px;
+  font-weight: 700;
+  text-align: right;
+}
+
+.week-row-total strong {
+  color: var(--text-heading);
+  font-size: 17px;
+}
+
+/* One day */
+
+.day-agenda {
+  display: grid;
+  gap: 10px;
+}
+
+.day-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  overflow: hidden;
+  background: var(--calendar-header);
+}
+
+.day-strip button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: 72px;
+  border: 0;
+  background: transparent;
+  color: var(--calendar-day-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.day-strip button.is-today {
+  color: var(--calendar-time-heading);
+}
+
+.day-strip button[aria-pressed='true'] {
+  background: var(--accent-background);
+  color: var(--text-on-accent);
+}
+
+.day-strip button:focus-visible {
+  outline-offset: -3px;
+}
+
+.day-strip strong {
+  font-size: 21px;
+  line-height: 1.15;
+}
+
+.day-dots {
+  height: 14px;
+  line-height: 14px;
+}
+
+.day-agenda-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 20px;
+}
+
+.day-timeline {
+  display: grid;
+  gap: 10px;
+}
+
+.lesson-card.timeline-lesson {
+  position: relative;
+  inset: auto;
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  width: 100%;
+  height: auto;
+  padding: 1em 0.9em 0.8em;
+  font-size: inherit;
+  text-align: left;
+}
+
+.lesson-card.timeline-lesson span,
+.lesson-card.timeline-lesson small {
+  font-size: 0.9em;
+  font-weight: 700;
+}
+
+.lesson-card.timeline-lesson .timeline-time,
+.lesson-card.timeline-lesson .timeline-details {
+  display: grid;
+  gap: 2px;
+  font-size: 1em;
+}
+
+.lesson-card.timeline-lesson strong {
+  font-size: 1.2em;
+  line-height: 1.2;
+}
+
+.timeline-window {
+  display: flex;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 2px dashed var(--border-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.95em;
+  font-weight: 800;
+  text-align: left;
+}
+
+.timeline-window:hover {
+  background: var(--calendar-slot-hover);
+}
+
+.timeline-window span {
+  white-space: nowrap;
+}
+
+.timeline-window span:last-child {
+  margin-left: auto;
+}
+
+.timeline-now {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--danger-text);
+}
+
+.timeline-now::after {
+  flex: 1;
+  height: 3px;
+  background: currentColor;
+  content: '';
+}
+
+/* Cabinet */
+
+.cabinet {
+  display: grid;
+  gap: 14px;
+}
+
+.cabinet-column {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.next-lesson h2 {
+  font-size: 2em;
+  line-height: 1.1;
+}
+
+.next-lesson-time {
+  color: var(--link-text);
+  font-size: 1.35em;
+  font-weight: 800;
+}
+
+.cabinet-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.cabinet-list > div {
+  display: grid;
+  grid-template-columns: 8.2em minmax(0, 1fr);
+  gap: 12px;
+}
+
+.cabinet-list dt {
+  color: var(--link-text);
+  font-weight: 800;
+}
+
+.cabinet-list dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.cabinet-list dd span {
+  white-space: nowrap;
+}
+
+.month-total {
+  color: var(--text-heading);
+  font-size: 2.2em;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.view-panel progress {
+  width: 100%;
+  height: 18px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  appearance: none;
+  background: var(--surface-field);
+}
+
+.view-panel progress::-webkit-progress-bar {
+  background: var(--surface-field);
+}
+
+.view-panel progress::-webkit-progress-value {
+  background: var(--accent-background);
+}
+
+.view-panel progress::-moz-progress-bar {
+  background: var(--accent-background);
+}
+
+/* The desktop page is drawn 1920 pixels wide and then scaled down, so its text has to be larger. */
+@media (min-width: 901px) {
+  .view-panel {
+    font-size: 20px;
+  }
+
+  .day-strip button {
+    font-size: 17px;
+  }
+
+  .day-strip strong {
+    font-size: 26px;
+  }
+
+  .cabinet {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .calendar-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .week-row-day {
+    position: sticky;
+    left: 0;
+    z-index: 4;
+    gap: 4px;
+    padding-left: 10px;
+    background: var(--surface-panel-strong);
+  }
+
+  .week-rows-header .week-row-day {
+    background: var(--calendar-header);
+  }
+
+  .week-row {
+    grid-template-columns: 92px minmax(0, 1fr) 132px;
+    min-width: 1460px;
+  }
+}
+
+@media (max-width: 760px) {
+  /* The plus sign says the same, and the words would not fit in one line. */
+  .timeline-window span:last-child {
+    display: none;
+  }
+
+  .calendar-toolbar .choice-fieldset {
+    width: 100%;
+  }
+
+  .calendar-toolbar .segmented-control {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .calendar-toolbar .segmented-control label {
+    min-height: 40px;
+    padding: 0 4px;
+    font-size: 14px;
+  }
+}

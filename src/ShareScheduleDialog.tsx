@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Copy, RefreshCw } from 'lucide-react';
+import { copyToClipboard } from './clipboard';
 import { ModalDialog, ModalHeader } from './ModalDialog';
 import {
   buildPublicScheduleUrl,
@@ -62,7 +63,7 @@ export function ShareScheduleDialog({ onClose }: ShareScheduleDialogProps) {
   async function copyLink() {
     setOperation('copying');
     setStatus('');
-    setStatus(await copyToClipboard(link));
+    setStatus(await copyLinkToClipboard(link));
     setOperation(null);
   }
 
@@ -81,7 +82,7 @@ export function ShareScheduleDialog({ onClose }: ShareScheduleDialogProps) {
       }
       // The new link has to be on screen first, so it can be copied by hand if the clipboard refuses.
       flushSync(() => setLink(nextLink));
-      setStatus(await copyToClipboard(nextLink));
+      setStatus(await copyLinkToClipboard(nextLink));
     } catch (error) {
       setStatus(getErrorText(error));
     }
@@ -127,14 +128,9 @@ export function ShareScheduleDialog({ onClose }: ShareScheduleDialogProps) {
   );
 }
 
-/** Returns the text that tells the user how it went; browsers may deny access to the clipboard. */
-async function copyToClipboard(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return 'Ссылка скопирована';
-  } catch {
-    return 'Скопируйте ссылку вручную';
-  }
+/** Returns the text that tells the user how it went. */
+async function copyLinkToClipboard(link: string) {
+  return await copyToClipboard(link) ? 'Ссылка скопирована' : 'Скопируйте ссылку вручную';
 }
 
 function getErrorText(error: unknown) {

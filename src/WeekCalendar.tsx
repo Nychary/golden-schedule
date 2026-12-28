@@ -1,21 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Plus } from 'lucide-react';
 import { formatLongDate } from './calendarDates';
 import { DayHeadings } from './DayHeadings';
 import { formatPriceKopecks, getLessonTotalPriceKopecks } from './lessonRules';
 import { LessonSummary } from './LessonSummary';
-import { getDropTime, getLessonCardStyle, getSlotKey, groupLessonsBySlot, HOUR_ROWS } from './scheduleGrid';
+import { getLessonCardStyle, getSlotKey, groupLessonsBySlot, HOUR_ROWS } from './scheduleGrid';
+import type { LessonViewProps } from './scheduleView';
 import type { Lesson } from './types';
+import { useLessonDrag } from './useLessonDrag';
 
-export type WeekCalendarProps = {
+export type WeekCalendarProps = LessonViewProps & {
   weekDays: string[];
-  lessons: Lesson[];
-  isEditor: boolean;
   isLoading: boolean;
-  isSaving: boolean;
-  showPrices: boolean;
-  onCreateLesson: (date: string, time: string) => void;
-  onEditLesson: (lesson: Lesson) => void;
   onMoveLesson: (lesson: Lesson, date: string, time: string) => void;
 };
 
@@ -25,22 +21,14 @@ export function WeekCalendar({
   lessons,
   isEditor,
   isLoading,
-  isSaving,
+  isBusy,
   showPrices,
   onCreateLesson,
   onEditLesson,
   onMoveLesson,
 }: WeekCalendarProps) {
-  const [draggedLessonId, setDraggedLessonId] = useState<string | null>(null);
+  const { startDrag, endDrag, dropLesson } = useLessonDrag(lessons, onMoveLesson);
   const lessonsBySlot = useMemo(() => groupLessonsBySlot(lessons), [lessons]);
-
-  function dropLesson(date: string, rowTime: string) {
-    const draggedLesson = lessons.find((lesson) => lesson.id === draggedLessonId);
-    if (draggedLesson) {
-      onMoveLesson(draggedLesson, date, getDropTime(draggedLesson, rowTime));
-    }
-    setDraggedLessonId(null);
-  }
 
   return (
     <section className="calendar" aria-label="Недельное расписание">
@@ -66,7 +54,7 @@ export function WeekCalendar({
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={() => dropLesson(day, rowTime)}
                 aria-label={`Ячейка ${formatLongDate(day)}, ${rowTime}`}
-                disabled={isLoading || isSaving || !isEditor}
+                disabled={isBusy || !isEditor}
               >
                 {slotLessons.length ? (
                   <span className="slot-lessons">
@@ -74,7 +62,7 @@ export function WeekCalendar({
                       <article
                         className={`lesson-card subject-${lesson.subject}`}
                         data-lesson-id={lesson.id}
-                        draggable={isEditor && !isSaving}
+                        draggable={isEditor && !isBusy}
                         key={lesson.id}
                         style={getLessonCardStyle(lesson)}
                         onClick={(event) => {
@@ -83,8 +71,8 @@ export function WeekCalendar({
                             onEditLesson(lesson);
                           }
                         }}
-                        onDragStart={() => setDraggedLessonId(lesson.id)}
-                        onDragEnd={() => setDraggedLessonId(null)}
+                        onDragStart={() => startDrag(lesson)}
+                        onDragEnd={endDrag}
                       >
                         <LessonSummary lesson={lesson} studentName={lesson.student} />
                         {showPrices && (

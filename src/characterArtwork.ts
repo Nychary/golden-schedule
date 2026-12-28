@@ -10,17 +10,18 @@ export type CharacterArtwork = {
   scheduleOverlap: number;
 };
 
+const LIGHT_ARTWORK: CharacterArtwork = {
+  src: lightZhongli,
+  alt: 'Чжун Ли',
+  visibleLeftRatio: CHARACTER_VISIBLE_LEFT_RATIO,
+  scheduleOverlap: 0,
+};
+
+const DARK_ARTWORK: CharacterArtwork = { ...LIGHT_ARTWORK, src: darkZhongli };
+
 export const CHARACTER_ARTWORK: Record<Theme, CharacterArtwork> = {
-  light: {
-    src: lightZhongli,
-    alt: 'Чжун Ли',
-    visibleLeftRatio: CHARACTER_VISIBLE_LEFT_RATIO,
-    scheduleOverlap: 0,
-  },
-  dark: {
-    src: darkZhongli,
-    alt: 'Чжун Ли',
-    visibleLeftRatio: CHARACTER_VISIBLE_LEFT_RATIO,
-    scheduleOverlap: 0,
-  },
+  light: LIGHT_ARTWORK,
+  dark: DARK_ARTWORK,
+  jade: LIGHT_ARTWORK,
+  lanterns: DARK_ARTWORK,
 };

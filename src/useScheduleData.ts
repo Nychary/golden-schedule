@@ -58,6 +58,8 @@ export function useScheduleData() {
   const [sessionUserId, setSessionUserId] = useState<string | null>(null);
   const [accessLevel, setAccessLevel] = useState<AccessLevel>('readonly');
   const [lessons, setLessons] = useState<Lesson[]>([]);
+  /** Tells an empty schedule from one that has not arrived; a later failure keeps the lessons on screen. */
+  const [areLessonsLoaded, setAreLessonsLoaded] = useState(false);
   const [students, setStudents] = useState<Student[]>([]);
   const [loadedSchedule, setLoadedSchedule] = useState<LoadedSchedule | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -124,6 +126,7 @@ export function useScheduleData() {
     setSessionUserId(userId);
     setAccessLevel('readonly');
     setLessons([]);
+    setAreLessonsLoaded(false);
     setStudents([]);
     setLoadedSchedule(null);
     setIsLoading(false);
@@ -143,6 +146,7 @@ export function useScheduleData() {
       const loadedLessons = sortLessons(await loadLessons());
       if (generation === refreshGeneration.current) {
         setLessons(loadedLessons);
+        setAreLessonsLoaded(true);
       }
       return loadedLessons;
     } catch {
@@ -525,6 +529,7 @@ export function useScheduleData() {
   return {
     sessionUserId,
     isEditor,
+    areLessonsLoaded,
     lessons,
     students,
     isLoading,

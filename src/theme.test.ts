@@ -3,11 +3,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   applyTheme,
+  getDayTheme,
   DEFAULT_THEME,
   getNextTheme,
   persistTheme,
+  isDarkTheme,
   readStoredTheme,
   THEME_STORAGE_KEY,
+  THEMES,
 } from './theme';
 
 describe('theme preference', () => {
@@ -21,6 +24,9 @@ describe('theme preference', () => {
     expect(readStoredTheme({ getItem: () => 'sepia' })).toBe(DEFAULT_THEME);
     expect(readStoredTheme({ getItem: () => 'dark' })).toBe('dark');
     expect(readStoredTheme({ getItem: () => 'light' })).toBe('light');
+    for (const { value } of THEMES) {
+      expect(readStoredTheme({ getItem: () => value })).toBe(value);
+    }
   });
 
   it('falls back to light when browser storage cannot be read', () => {
@@ -38,6 +44,19 @@ describe('theme preference', () => {
     expect(setItem).toHaveBeenCalledWith(THEME_STORAGE_KEY, 'dark');
     expect(getNextTheme('dark')).toBe('light');
     expect(getNextTheme('light')).toBe('dark');
+  });
+
+  it('switches between light and dark inside the chosen pair', () => {
+    expect(getNextTheme('jade')).toBe('lanterns');
+    expect(getNextTheme('lanterns')).toBe('jade');
+
+    applyTheme('jade', document.documentElement);
+    expect(document.documentElement.dataset.theme).toBe('jade');
+    expect(document.documentElement.style.colorScheme).toBe('light');
+    applyTheme('lanterns', document.documentElement);
+    expect(document.documentElement.style.colorScheme).toBe('dark');
+    expect(THEMES.map(({ value }) => isDarkTheme(value))).toEqual([false, true, false, true]);
+    expect(THEMES.map(({ value }) => getDayTheme(value))).toEqual(['light', 'light', 'jade', 'jade']);
   });
 
   it('does not throw when browser storage cannot be written', () => {

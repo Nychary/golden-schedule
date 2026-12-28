@@ -36,6 +36,20 @@ export function getLessonCardStyle(lesson: Pick<Lesson, 'time' | 'durationMinute
 }
 
 /**
+ * Where a minute of the day lies on a horizontal line that covers the working hours: 0 at its
+ * beginning, 1 at its end. An earlier minute counts as the beginning.
+ */
+export function getTrackShare(minutes: number) {
+  return Math.max(minutes - SCHEDULE_START_MINUTES, 0) / (SCHEDULE_END_MINUTES - SCHEDULE_START_MINUTES);
+}
+
+/** The hour that starts closest to a share of that line. */
+export function getNearestHourRow(share: number) {
+  const index = Math.round(share * HOUR_ROWS.length);
+  return HOUR_ROWS[Math.min(Math.max(index, 0), HOUR_ROWS.length - 1)];
+}
+
+/**
  * A dragged lesson keeps its start minute in the new row. The last row is the exception:
  * even the shortest lesson fits there only when it starts on the hour.
  */

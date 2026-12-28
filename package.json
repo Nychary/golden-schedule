@@ -19,6 +19,9 @@
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
+    "@fontsource/golos-text": "^6.0.0",
+    "@fontsource/philosopher": "^6.0.1",
+    "@fontsource/yeseva-one": "^6.0.1",
     "@supabase/supabase-js": "^2.105.4",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",

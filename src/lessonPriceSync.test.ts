@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   collectFutureLessonPriceUpdates,
   getStudentBasePriceKopecks,
-  isLessonUpcoming,
   synchronizeUpcomingLessonPrice,
 } from './lessonPriceSync';
 import type { Lesson, Student } from './types';
@@ -33,9 +32,11 @@ describe('future lesson price synchronization', () => {
   const now = new Date(2026, 7, 11, 12, 0, 30);
 
   it('treats the current minute and earlier starts as historical', () => {
-    expect(isLessonUpcoming(lesson({ time: '11:59' }), now)).toBe(false);
-    expect(isLessonUpcoming(lesson({ time: '12:00' }), now)).toBe(false);
-    expect(isLessonUpcoming(lesson({ time: '12:01' }), now)).toBe(true);
+    const maryamLesson = (time: string) => synchronizeUpcomingLessonPrice(lesson({ time }), [maryam], now);
+
+    expect(maryamLesson('11:59').basePriceKopecks).toBe(32_500);
+    expect(maryamLesson('12:00').basePriceKopecks).toBe(32_500);
+    expect(maryamLesson('12:01').basePriceKopecks).toBe(35_000);
   });
 
   it('resolves a matched student price in kopecks', () => {
